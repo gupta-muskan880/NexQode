@@ -10,7 +10,8 @@ const { protect, optionalProtect, adminOnly } = require('./auth');
 const { getLanguageConfig } = require('../utils/languages');
 const { isValidObjectId } = require('../utils/sanitize');
 const { getAuthoritativeTestCases } = require('../services/hiddenTestLoader');
-const { checkAndAwardBadges, updateStreakUTC, createEmptyUserData } = require('../utils/badges');
+const { checkAndAwardBadges, updateStreakUTC, createEmptyUserData, toUtcDayKey } = require('../utils/badges');
+const { evaluateAndPersistAchievements } = require('../services/achievementService');
 const { MistakeRecord, RevisionItem } = require('../models/Learning');
 const { classifySubmissionMistake, REVISION_INTERVALS } = require('../services/learningService');
 const { logLearningActivity } = require('../repositories/store');
@@ -524,6 +525,10 @@ router.post('/submit', protect, async (req, res, next) => {
           else if (problem.difficulty === 'Medium') userData.mediumCount = (userData.mediumCount || 0) + 1;
           else if (problem.difficulty === 'Hard') userData.hardCount = (userData.hardCount || 0) + 1;
         }
+        const prevLast = userData.lastSolvedDate ? toUtcDayKey(userData.lastSolvedDate) : null;
+        if (prevLast !== null && Math.round((toUtcDayKey(new Date()) - prevLast) / 86400000) >= 3) {
+          userData.comebackEarned = true;
+        }
         updateStreakUTC(userData);
         newBadges = checkAndAwardBadges(userData);
         if (newBadges.length) userData.badges.push(...newBadges);
@@ -542,10 +547,28 @@ router.post('/submit', protect, async (req, res, next) => {
           else if (problem.difficulty === 'Medium') uData.mediumCount = (uData.mediumCount || 0) + 1;
           else if (problem.difficulty === 'Hard') uData.hardCount = (uData.hardCount || 0) + 1;
         }
+        const prevLast = uData.lastSolvedDate ? toUtcDayKey(uData.lastSolvedDate) : null;
+        if (prevLast !== null && Math.round((toUtcDayKey(new Date()) - prevLast) / 86400000) >= 3) {
+          uData.comebackEarned = true;
+        }
         updateStreakUTC(uData);
         newBadges = checkAndAwardBadges(uData);
         if (newBadges.length) uData.badges.push(...newBadges);
         saveFallbackStore();
+      }
+      try {
+        const ach = await evaluateAndPersistAchievements(userId);
+        if (ach.newlyUnlocked?.length) {
+          const seen = new Set(newBadges.map((b) => b.id));
+          for (const nb of ach.newlyUnlocked) {
+            if (!seen.has(nb.id)) {
+              newBadges.push(nb);
+              seen.add(nb.id);
+            }
+          }
+        }
+      } catch (achErr) {
+        console.warn('Achievement evaluation skipped:', achErr.message);
       }
     } else if (JUDGED_STATUSES.includes(finalStatus)) {
       // Auto-analyze verified failed submission into Mistake Memory & schedule Revision (non-blocking)

@@ -7,6 +7,7 @@ const Submission = require('../models/Submission');
 const MistakePattern = require('../models/MistakePattern');
 const { isDBConnected, getFallbackStore, saveFallbackStore } = require('../db');
 const { getLanguageConfig } = require('../utils/languages');
+const { incrementAiSessionCount, recordProblemHintUsed, evaluateAndPersistAchievements } = require('../services/achievementService');
 
 const AI_TIMEOUT_MS = 12000;
 const AI_QUOTA_WINDOW_MS = 60 * 60 * 1000; // 1 hour
@@ -173,7 +174,7 @@ router.post('/chat', protect, async (req, res, next) => {
     if (lastOutput) contextParts.push(`Latest Stdout:\n${String(lastOutput).slice(0, 400)}`);
 
     const safeCode = typeof userCode === 'string' ? userCode.slice(0, 3000) : '';
-    if (safeCode && (mode === 'review' || mode === 'complexity' || mode === 'debug')) {
+    if (safeCode && (mode === 'review' || mode === 'complexity' || mode === 'debug' || mode === 'optimize' || mode === 'explain')) {
       contextParts.push(`User Code:\n\`\`\`\n${safeCode}\n\`\`\``);
     }
 
@@ -181,8 +182,9 @@ router.post('/chat', protect, async (req, res, next) => {
       hint: `Give ONLY hint level ${Math.min(4, Math.max(1, Number(hintLevel) || 1))}. Level 1: direction only (1-2 sentences). Level 2: approach overview (no code). Level 3: detailed explanation. Level 4+: code skeleton only. Never give complete working solution unless explicitly requested.`,
       review: `Review the user code in <untrusted_context> for correctness, edge cases, time/space complexity, and code quality. Be constructive.`,
       complexity: `Analyze time AND space complexity of the user code in <untrusted_context>. Show step-by-step analysis of each section.`,
+      optimize: `Suggest a more efficient approach for the user code in <untrusted_context>. Explain why the optimization works and show a concise before/after comparison of time/space complexity and key code structure.`,
       debug: `Help the user find and understand their bug using the error output in <untrusted_context> if provided, without just rewriting the code.`,
-      explain: `Explain the concept/algorithm clearly with examples. Focus on intuition building.`,
+      explain: `Explain the concept/algorithm and user code step by step, highlighting important variables and loops in simple language.`,
       general: `Help with this DSA question. Guide thinking, don't give complete solutions immediately.`
     };
 
@@ -200,7 +202,12 @@ router.post('/chat', protect, async (req, res, next) => {
         unavailable: true,
       });
     }
-    res.json({ reply });
+    await incrementAiSessionCount(req.user.id);
+    if (mode === 'hint' && problemId) {
+      await recordProblemHintUsed(req.user.id, problemId);
+    }
+    const ach = await evaluateAndPersistAchievements(req.user.id).catch(() => null);
+    res.json({ reply, newBadges: ach?.newlyUnlocked || [] });
   } catch (err) { next(err); }
 });
 

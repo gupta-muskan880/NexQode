@@ -7,6 +7,7 @@ const { isDBConnected, isProdFallbackBlocked, getFallbackStore, saveFallbackStor
 const { protect } = require('./auth');
 const { sanitizeProblem } = require('../utils/sanitize');
 const { BADGES, checkAndAwardBadges, createEmptyUserData } = require('../utils/badges');
+const { evaluateAndPersistAchievements, recordProblemHintUsed } = require('../services/achievementService');
 
 // Bookmark toggle
 router.post('/bookmark/:problemId', protect, async (req, res) => {
@@ -152,18 +153,27 @@ router.post('/solve/:problemId', protect, (req, res) => {
 
 router.get('/badges', protect, async (req, res) => {
   try {
-    const userId = req.user.id;
-    let earnedBadges = [];
-    if (isDBConnected()) {
-      const userData = await UserData.findOne({ userId });
-      earnedBadges = userData?.badges || [];
-    } else {
-      const store = getFallbackStore();
-      earnedBadges = store.userData[userId]?.badges || [];
+    if (isProdFallbackBlocked()) {
+      return res.status(503).json({ error: 'Database unavailable' });
     }
-    res.json({ badges: earnedBadges, allBadges: BADGES });
+    const result = await evaluateAndPersistAchievements(req.user.id);
+    res.json(result);
   } catch (err) {
     res.status(500).json({ error: err.message });
+  }
+});
+
+router.post('/achievements/hint', protect, async (req, res) => {
+  try {
+    if (isProdFallbackBlocked()) {
+      return res.status(503).json({ error: 'Database unavailable' });
+    }
+    const problemId = String(req.body?.problemId || '').trim();
+    if (!problemId) return res.status(400).json({ error: 'problemId is required' });
+    await recordProblemHintUsed(req.user.id, problemId);
+    res.json({ recorded: true });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to record hint usage' });
   }
 });
 

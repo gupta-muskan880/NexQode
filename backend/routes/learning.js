@@ -13,6 +13,7 @@ const {
   generateDeterministicPlan,
   computeReadinessSummary,
 } = require('../services/learningService');
+const { evaluateAndPersistAchievements } = require('../services/achievementService');
 
 router.use(protect);
 
@@ -265,7 +266,8 @@ router.post('/revisions/:id/review', async (req, res) => {
       item.reviewCount = (item.reviewCount || 0) + 1;
       item.mastery = next.mastery;
       await item.save();
-      return res.json({ item });
+      const ach = await evaluateAndPersistAchievements(userId).catch(() => null);
+      return res.json({ item, newBadges: ach?.newlyUnlocked || [] });
     }
 
     const store = getFallbackStore();
@@ -282,7 +284,8 @@ router.post('/revisions/:id/review', async (req, res) => {
     item.reviewCount = (item.reviewCount || 0) + 1;
     item.mastery = next.mastery;
     saveFallbackStore();
-    return res.json({ item });
+    const ach = await evaluateAndPersistAchievements(userId).catch(() => null);
+    return res.json({ item, newBadges: ach?.newlyUnlocked || [] });
   } catch (err) {
     res.status(500).json({ error: 'Failed to record revision review' });
   }

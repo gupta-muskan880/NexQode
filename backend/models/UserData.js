@@ -16,11 +16,17 @@ const userDataSchema = new mongoose.Schema({
     id: String,
     name: String,
     icon: String,
+    category: String,
+    rarity: String,
     description: String,
     earnedAt: { type: Date, default: Date.now }
   }],
   streak: { type: Number, default: 0 },
   lastSolvedDate: { type: Date },
+  // Real activity tracking for AI & performance achievements (additive)
+  aiSessionCount: { type: Number, default: 0 },
+  hintedProblems: [{ type: String }],
+  comebackEarned: { type: Boolean, default: false },
   // Universal Coding Profile — consent-gated public sharing (Phase 1, additive)
   publicProfileEnabled: { type: Boolean, default: false },
   publicHandle: { type: String, default: null }

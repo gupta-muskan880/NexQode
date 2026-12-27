@@ -1,9 +1,12 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
-import { useParams, useNavigate } from 'react-router-dom'
+import { useParams, useNavigate, Link } from 'react-router-dom'
 import Editor from '@monaco-editor/react'
 import api from '../api'
 import toast from 'react-hot-toast'
 import { useWorkspace } from '../context/WorkspaceContext'
+import { useTheme } from '../context/ThemeContext'
+import AiIntelligencePanel from '../components/AiIntelligencePanel'
+import { notifyUnlockedBadges } from './Badges'
 import {
   LANGUAGES,
   DEFAULT_CODE,
@@ -43,6 +46,15 @@ import {
   Variable,
   AlertTriangle,
   Sparkles,
+  Copy,
+  Save,
+  AlignLeft,
+  PanelLeftClose,
+  PanelLeftOpen,
+  PanelRightOpen,
+  Bookmark,
+  Sun,
+  Moon,
 } from 'lucide-react'
 import Discussion from '../components/Discussion'
 import { getAccessToken } from '../utils/session'
@@ -138,12 +150,43 @@ export default function ProblemDetail() {
   const [error,       setError]       = useState(null)
 
   // Editor
-  const [language,    setLanguage]    = useState('javascript')
+  const { dark: appDark } = useTheme()
+  const [language,    setLanguage]    = useState(() => {
+    try { return localStorage.getItem('nexqode_last_lang') || 'javascript' } catch { return 'javascript' }
+  })
   const [code,        setCode]        = useState(DEFAULT_CODE['javascript'])
-  const [fontSize,    setFontSize]    = useState(14)
+  const [fontSize,    setFontSize]    = useState(() => {
+    try { return Number(localStorage.getItem('nexqode_editor_font')) || 14 } catch { return 14 }
+  })
+  const [editorTheme, setEditorTheme] = useState(() => {
+    try { return localStorage.getItem('nexqode_editor_theme') || (appDark ? 'vs-dark' : 'light') } catch { return 'vs-dark' }
+  })
   const [fullscreen,  setFullscreen]  = useState(false)
   const [autoSaved,   setAutoSaved]   = useState(false)
   const autoSaveTimer = useRef(null)
+  const editorRef = useRef(null)
+
+  // Resizable 3-panel workspace state
+  const [leftOpen,    setLeftOpen]    = useState(true)
+  const [aiOpen,      setAiOpen]      = useState(true)
+  const [leftWidth,   setLeftWidth]   = useState(390)
+  const [aiWidth,     setAiWidth]     = useState(340)
+  const [bottomHeight,setBottomHeight]= useState(224)
+  const [aiRequestedTool, setAiRequestedTool] = useState(null)
+  const [aiFeedback,  setAiFeedback]  = useState(null)
+  const [consoleLogs, setConsoleLogs] = useState([])
+  const [recentProblems, setRecentProblems] = useState(() => {
+    try { return JSON.parse(localStorage.getItem('nexqode_recent_problems') || '[]') } catch { return [] }
+  })
+  const [savedProblems, setSavedProblems] = useState([])
+  const containerRef = useRef(null)
+
+  const appendLog = useCallback((label, level = 'info') => {
+    setConsoleLogs((prev) => [
+      { id: Date.now() + Math.random(), time: new Date().toLocaleTimeString(), label, level },
+      ...prev.slice(0, 49),
+    ])
+  }, [])
 
   // Left panel tabs
   const [leftTab,     setLeftTab]     = useState('description')
@@ -195,6 +238,17 @@ export default function ProblemDetail() {
         // Seed custom input from first sample test case
         const firstInput = res.data.testCases?.find(tc => !tc.isHidden)?.input || ''
         setCustomInput(firstInput)
+        // Track recent problems locally
+        try {
+          localStorage.setItem('nexqode_last_problem', String(res.data.slug || res.data._id || id))
+          const prev = JSON.parse(localStorage.getItem('nexqode_recent_problems') || '[]')
+          const next = [
+            { id: res.data._id || id, slug: res.data.slug || '', title: res.data.title, difficulty: res.data.difficulty },
+            ...prev.filter((p) => String(p.id) !== String(res.data._id || id)),
+          ].slice(0, 8)
+          localStorage.setItem('nexqode_recent_problems', JSON.stringify(next))
+          setRecentProblems(next)
+        } catch {}
       } catch (err) {
         setError(err.response?.data?.message || 'Problem not found')
       } finally {
@@ -263,6 +317,88 @@ export default function ProblemDetail() {
     setLanguage(lang)
   }
 
+  // Persist editor preferences & fetch bookmarks when Saved tab opens
+  useEffect(() => {
+    try { localStorage.setItem('nexqode_last_lang', language) } catch {}
+  }, [language])
+  useEffect(() => {
+    try { localStorage.setItem('nexqode_editor_font', String(fontSize)) } catch {}
+  }, [fontSize])
+  useEffect(() => {
+    try { localStorage.setItem('nexqode_editor_theme', editorTheme) } catch {}
+  }, [editorTheme])
+  useEffect(() => {
+    if (leftTab !== 'saved' || !getAccessToken()) return
+    api.get('/user/bookmarks').then((r) => setSavedProblems(Array.isArray(r.data) ? r.data : [])).catch(() => {})
+  }, [leftTab])
+
+  // Pointer resize helpers
+  const startHorizontalResize = (side) => (e) => {
+    e.preventDefault()
+    const startX = e.clientX
+    const startW = side === 'left' ? leftWidth : aiWidth
+    const onMove = (ev) => {
+      const dx = ev.clientX - startX
+      if (side === 'left') setLeftWidth(Math.max(260, Math.min(580, startW + dx)))
+      else setAiWidth(Math.max(280, Math.min(500, startW - dx)))
+    }
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onUp)
+    }
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', onUp)
+  }
+
+  const startBottomResize = (e) => {
+    e.preventDefault()
+    const startY = e.clientY
+    const startH = bottomHeight
+    const onMove = (ev) => {
+      const dy = startY - ev.clientY
+      setBottomHeight(Math.max(120, Math.min(460, startH + dy)))
+    }
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onUp)
+    }
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', onUp)
+  }
+
+  const handleCopyCode = async () => {
+    try {
+      await navigator.clipboard.writeText(code)
+      toast.success('Code copied to clipboard')
+      appendLog('Copied code to clipboard')
+    } catch {
+      toast.error('Clipboard access denied')
+    }
+  }
+
+  const handleSaveDraft = () => {
+    try {
+      localStorage.setItem(getCodeKey(id, language), code || '')
+      setAutoSaved(true)
+      appendLog(`Saved ${getLanguageLabel(language)} draft locally`)
+      toast.success('Draft saved')
+      setTimeout(() => setAutoSaved(false), 2000)
+    } catch {
+      toast.error('Could not save draft')
+    }
+  }
+
+  const handleFormatCode = () => {
+    const action = editorRef.current?.getAction?.('editor.action.formatDocument')
+    if (action) {
+      action.run()
+      appendLog('Formatted document')
+    } else {
+      toast('Formatting not available for this language')
+    }
+  }
+
+  // ── Reset / language switch ───────────────────────────────────────────────
   const handleResetCode = () => {
     if (!window.confirm('Reset code to default? This cannot be undone.')) return
     const def = getStarterTemplate(language, problem)
@@ -350,9 +486,12 @@ export default function ProblemDetail() {
       const data = res.data
       setSubmitResult(data)
       setSubsRefreshKey(k => k + 1)
+      setBottomTab('submission')
+      appendLog(`Submit verdict: ${data.status} (${data.testsPassed ?? 0}/${data.totalTests ?? 0})`, data.status === 'Accepted' ? 'success' : 'error')
 
       if (data.status === 'Accepted') {
         toast.success(`Accepted! ${data.testsPassed}/${data.totalTests} tests passed`, { id: toastId, duration: 5000 })
+        if (data.newBadges?.length) notifyUnlockedBadges(data.newBadges)
       } else if (isInfrastructureVerdict(data.status)) {
         toast.error(data.status, { id: toastId, duration: 5000 })
       } else {
@@ -498,14 +637,18 @@ export default function ProblemDetail() {
     { key: 'editorial',   icon: Code2,         label: 'Editorial'    },
     { key: 'notes',       icon: StickyNote,    label: 'Notes'        },
     { key: 'submissions', icon: History,       label: 'Submissions'  },
+    { key: 'saved',       icon: Bookmark,      label: 'Workspace'    },
     { key: 'discussion',  icon: MessageSquare, label: 'Discussion'   },
   ]
 
   const bottomTabs = [
-    { key: 'testcases',   icon: FlaskConical, label: 'Test Cases'     },
-    { key: 'custominput', icon: Terminal,     label: 'Custom Input'   },
-    { key: 'output',      icon: Terminal,     label: 'Output'         },
-    { key: 'dryrun',      icon: Footprints,   label: 'Dry Run'        },
+    { key: 'testcases',   icon: FlaskConical, label: 'Test Cases'        },
+    { key: 'custominput', icon: Terminal,     label: 'Custom Input'      },
+    { key: 'output',      icon: Terminal,     label: 'Output'            },
+    { key: 'submission',  icon: CheckCircle2, label: 'Submission Result' },
+    { key: 'console',     icon: Code2,        label: 'Console'           },
+    { key: 'dryrun',      icon: Footprints,   label: 'Dry Run'           },
+    { key: 'aifeedback',  icon: Sparkles,     label: 'AI Feedback'       },
   ]
 
   // ─────────────────────────────────────────────────────────────────────────
@@ -545,56 +688,100 @@ export default function ProblemDetail() {
     <div className={`bg-[#0B1017] text-[#F8FAFC] flex flex-col ${fullscreen ? 'fixed inset-0 z-50' : 'pt-16 h-screen'}`}>
 
       {/* ── Top Bar ─────────────────────────────────────────────────────── */}
-      <header className="flex items-center justify-between px-4 py-2.5 bg-[#151D28] border-b border-[#253244] shrink-0">
-        <div className="flex items-center gap-3">
+      <header className="flex items-center justify-between gap-2 px-3 sm:px-4 py-2 bg-[#151D28] border-b border-[#253244] shrink-0 overflow-x-auto">
+        <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
           <button
             onClick={() => navigate('/problems')}
-            className="text-slate-400 hover:text-white transition-colors"
+            aria-label="Back to Problems"
+            className="p-1.5 rounded-[8px] text-slate-400 hover:text-white hover:bg-[#1B2633] transition-colors shrink-0"
           >
-            <ChevronLeft size={20} />
+            <ChevronLeft size={18} />
           </button>
-          <span className="font-semibold text-sm truncate max-w-xs">{problem.title}</span>
-          <span className={`text-xs font-semibold px-2 py-0.5 rounded ${DIFFICULTY_COLORS[problem.difficulty] || 'text-slate-400'}`}>
+          <button
+            type="button"
+            onClick={() => setLeftOpen((o) => !o)}
+            aria-label={leftOpen ? 'Collapse problem panel' : 'Expand problem panel'}
+            title={leftOpen ? 'Collapse problem panel' : 'Expand problem panel'}
+            className="hidden lg:inline-flex p-1.5 rounded-[8px] text-slate-400 hover:text-white hover:bg-[#1B2633] transition-colors shrink-0"
+          >
+            {leftOpen ? <PanelLeftClose size={16} /> : <PanelLeftOpen size={16} />}
+          </button>
+          {problem.canonicalProblemId && (
+            <span className="hidden sm:inline font-mono text-[11px] px-1.5 py-0.5 rounded bg-[#0B1017] border border-[#253244] text-[#94A3B8] shrink-0">
+              {problem.canonicalProblemId}
+            </span>
+          )}
+          <span className="font-semibold text-sm truncate max-w-[200px] sm:max-w-xs">{problem.title}</span>
+          <span className={`text-[11px] font-semibold px-2 py-0.5 rounded shrink-0 ${DIFFICULTY_COLORS[problem.difficulty] || 'text-slate-400'}`}>
             {problem.difficulty}
           </span>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={handleSaveDraft}
+            title="Save Draft locally"
+            className="hidden md:flex items-center gap-1.5 px-2.5 py-1.5 rounded-[10px] border border-[#253244] bg-[#0B1017] hover:border-[#35475F] text-xs font-medium text-[#94A3B8] hover:text-[#E2E8F0] transition-colors"
+          >
+            <Save size={13} />
+            <span>Save Draft</span>
+          </button>
           <button
             onClick={handleRun}
             disabled={running || submitting}
             title="Run visible sample tests or custom input (Ctrl/⌘ + Enter)"
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-[10px] bg-[#1B2633] border border-[#253244] hover:border-[#35475F] text-sm font-medium transition-colors disabled:opacity-50"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-[10px] bg-[#1B2633] border border-[#253244] hover:border-[#35475F] text-xs sm:text-sm font-medium transition-colors disabled:opacity-50"
           >
             {running ? <Loader2 size={14} className="animate-spin" /> : <Play size={14} />}
-            {running ? 'Running…' : 'Run'}
+            <span>{running ? 'Running…' : 'Run Code'}</span>
           </button>
           <button
-            onClick={handleReview}
-            disabled={reviewLoading || running || submitting}
-            title="AI code review"
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-[10px] bg-[#8B7CFF]/15 border border-[#8B7CFF]/40 hover:bg-[#8B7CFF]/25 text-[#E2E8F0] text-sm font-medium transition-colors disabled:opacity-50"
+            type="button"
+            onClick={() => {
+              setAiOpen(true)
+              setAiRequestedTool('analyze')
+            }}
+            disabled={running || submitting}
+            title="Analyze Code with NexQode AI Intelligence"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-[10px] bg-[#8B7CFF]/15 border border-[#8B7CFF]/45 hover:bg-[#8B7CFF]/25 text-[#E2E8F0] text-xs sm:text-sm font-medium transition-colors disabled:opacity-50"
           >
-            {reviewLoading ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} className="text-[#8B7CFF]" />}
-            Review
+            <Sparkles size={14} className="text-[#8B7CFF]" />
+            <span className="hidden sm:inline">Analyze Code</span>
           </button>
           <button
             onClick={handleSubmit}
             disabled={running || submitting}
             title="Judge solution against all public and hidden test cases (Ctrl/⌘ + Shift + Enter)"
-            className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-[10px] bg-[#22D3EE] hover:bg-[#38BDF8] text-[#0B1017] text-sm font-bold transition-colors disabled:opacity-50"
+            className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-[10px] bg-[#22D3EE] hover:bg-[#38BDF8] text-[#0B1017] text-xs sm:text-sm font-bold transition-colors disabled:opacity-50"
           >
             {submitting ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />}
-            {submitting ? 'Judging…' : 'Submit'}
+            <span>{submitting ? 'Judging…' : 'Submit'}</span>
           </button>
+          {!aiOpen && (
+            <button
+              type="button"
+              onClick={() => setAiOpen(true)}
+              aria-label="Open NexQode AI Intelligence panel"
+              title="Open AI Intelligence panel"
+              className="hidden xl:inline-flex p-1.5 rounded-[8px] border border-[#253244] bg-[#0B1017] text-[#8B7CFF] hover:border-[#8B7CFF]/50"
+            >
+              <PanelRightOpen size={16} />
+            </button>
+          )}
         </div>
       </header>
 
-      {/* ── Main 3-column split ─────────────────────────────────────────── */}
-      <div className="flex flex-1 overflow-hidden">
+      {/* ── Main 3-column resizable IDE split ───────────────────────────── */}
+      <div ref={containerRef} className="flex flex-1 overflow-hidden">
 
-        {/* LEFT — Problem panel */}
-        <aside className="w-[420px] min-w-[300px] flex flex-col border-r border-[#2a2d3a] overflow-hidden">
+        {/* LEFT — Problem & Workspace Navigation */}
+        {leftOpen && (
+        <>
+        <aside
+          style={{ width: `${leftWidth}px` }}
+          className="hidden lg:flex flex-col shrink-0 border-r border-[#253244] bg-[#0E141D] overflow-hidden"
+        >
 
           {/* Tab bar */}
           <div className="flex border-b border-[#2a2d3a] bg-[#12141f] overflow-x-auto shrink-0">
@@ -690,7 +877,15 @@ export default function ProblemDetail() {
                 <p className="text-slate-500 text-xs">Hints are revealed one at a time to guide you without spoiling the solution.</p>
                 {problem.hints?.length > 0
                   ? problem.hints.map((hint, i) => (
-                    <details key={i} className="rounded-lg border border-[#263342] overflow-hidden">
+                    <details
+                      key={i}
+                      onToggle={(e) => {
+                        if (e.currentTarget.open && getAccessToken()) {
+                          api.post('/user/achievements/hint', { problemId: id }).catch(() => {})
+                        }
+                      }}
+                      className="rounded-lg border border-[#263342] overflow-hidden"
+                    >
                       <summary className="px-4 py-2.5 cursor-pointer text-amber-400 font-medium text-sm bg-[#111923] flex items-center gap-2">
                         <Lightbulb size={14} aria-hidden="true" />
                         <span>Hint {i + 1}</span>
@@ -814,15 +1009,72 @@ export default function ProblemDetail() {
               </div>
             )}
 
+            {/* ── Workspace: Saved & Recent Problems ── */}
+            {leftTab === 'saved' && (
+              <div className="space-y-5">
+                <div>
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-2">Recent Problems</h3>
+                  {recentProblems.length > 0 ? (
+                    <div className="space-y-1.5">
+                      {recentProblems.map((rp) => (
+                        <Link
+                          key={rp.id}
+                          to={`/problems/${rp.slug || rp.id}`}
+                          className="flex items-center justify-between gap-2 px-3 py-2 rounded-[8px] border border-[#253244] bg-[#151D28] hover:border-[#35475F] text-xs"
+                        >
+                          <span className="truncate font-medium text-[#E2E8F0]">{rp.title}</span>
+                          <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded shrink-0 ${DIFFICULTY_COLORS[rp.difficulty] || 'text-slate-400'}`}>
+                            {rp.difficulty}
+                          </span>
+                        </Link>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-xs text-slate-500">Problems you open appear here.</p>
+                  )}
+                </div>
+                <div>
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-2">Bookmarked</h3>
+                  {savedProblems.length > 0 ? (
+                    <div className="space-y-1.5">
+                      {savedProblems.map((sp) => (
+                        <Link
+                          key={sp._id}
+                          to={`/problems/${sp.slug || sp._id}`}
+                          className="flex items-center justify-between gap-2 px-3 py-2 rounded-[8px] border border-[#253244] bg-[#151D28] hover:border-[#35475F] text-xs"
+                        >
+                          <span className="truncate font-medium text-[#E2E8F0]">{sp.title}</span>
+                          <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded shrink-0 ${DIFFICULTY_COLORS[sp.difficulty] || 'text-slate-400'}`}>
+                            {sp.difficulty}
+                          </span>
+                        </Link>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-xs text-slate-500">No bookmarked problems yet.</p>
+                  )}
+                </div>
+              </div>
+            )}
+
             {/* ── Discussion ── */}
             {leftTab === 'discussion' && (
               <Discussion problemId={id} />
             )}
           </div>
         </aside>
+        <div
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Resize problem panel"
+          onPointerDown={startHorizontalResize('left')}
+          className="hidden lg:block w-1 cursor-col-resize bg-[#253244]/40 hover:bg-[#22D3EE]/70 transition-colors shrink-0"
+        />
+        </>
+        )}
 
-        {/* RIGHT — Editor + Bottom panel */}
-        <div className="flex-1 flex flex-col overflow-hidden">
+        {/* CENTER — Monaco Code Editor + Resizable Results Panel */}
+        <div className="flex-1 min-w-0 flex flex-col overflow-hidden">
 
           {/* Editor toolbar */}
           <div className="flex items-center justify-between px-3 py-2 bg-[#12141f] border-b border-[#2a2d3a] shrink-0">
@@ -877,6 +1129,39 @@ export default function ProblemDetail() {
                 Dry Run
               </button>
 
+              {/* Format code */}
+              <button
+                type="button"
+                onClick={handleFormatCode}
+                className="p-1.5 text-slate-400 hover:text-slate-100 transition-colors rounded hover:bg-[#1B2633]"
+                title="Format code"
+                aria-label="Format code"
+              >
+                <AlignLeft size={14} />
+              </button>
+
+              {/* Copy code */}
+              <button
+                type="button"
+                onClick={handleCopyCode}
+                className="p-1.5 text-slate-400 hover:text-slate-100 transition-colors rounded hover:bg-[#1B2633]"
+                title="Copy code"
+                aria-label="Copy code"
+              >
+                <Copy size={14} />
+              </button>
+
+              {/* Editor theme toggle */}
+              <button
+                type="button"
+                onClick={() => setEditorTheme((t) => (t === 'vs-dark' ? 'light' : 'vs-dark'))}
+                className="p-1.5 text-slate-400 hover:text-slate-100 transition-colors rounded hover:bg-[#1B2633]"
+                title="Toggle editor theme"
+                aria-label="Toggle editor theme"
+              >
+                {editorTheme === 'vs-dark' ? <Sun size={14} /> : <Moon size={14} />}
+              </button>
+
               {/* Reset code */}
               <button
                 onClick={handleResetCode}
@@ -904,7 +1189,8 @@ export default function ProblemDetail() {
               language={monacoLang}
               value={code}
               onChange={handleCodeChange}
-              theme="vs-dark"
+              onMount={(editor) => { editorRef.current = editor }}
+              theme={editorTheme}
               options={{
                 fontSize,
                 minimap:         { enabled: false },
@@ -955,10 +1241,19 @@ export default function ProblemDetail() {
             </div>
           )}
 
-          {/* ── Bottom Panel ───────────────────────────────────────────── */}
+          {/* ── Resizable Bottom Panel ────────────────────────────────── */}
+          {bottomOpen && (
+            <div
+              role="separator"
+              aria-orientation="horizontal"
+              aria-label="Resize results panel"
+              onPointerDown={startBottomResize}
+              className="h-1 cursor-row-resize bg-[#253244]/50 hover:bg-[#22D3EE]/70 transition-colors shrink-0"
+            />
+          )}
           <div
-            className={`border-t border-[#2a2d3a] bg-[#0f111c] flex flex-col transition-all duration-200
-              ${bottomOpen ? 'h-56' : 'h-9'}`}
+            style={bottomOpen ? { height: `${bottomHeight}px` } : undefined}
+            className={`border-t border-[#253244] bg-[#0F1721] flex flex-col shrink-0 ${bottomOpen ? '' : 'h-9'}`}
           >
             {/* Bottom tab bar */}
             <div className="flex items-center border-b border-[#2a2d3a] bg-[#12141f] shrink-0">
@@ -1216,6 +1511,76 @@ export default function ProblemDetail() {
                   </div>
                 )}
 
+                {/* Submission Result */}
+                {bottomTab === 'submission' && (
+                  <div className="space-y-2">
+                    {submitting ? (
+                      <div className="flex items-center gap-2 text-[#22D3EE]">
+                        <Loader2 size={14} className="animate-spin" />
+                        <span>Evaluating public and hidden test cases…</span>
+                      </div>
+                    ) : submitResult ? (
+                      <div className="rounded-[10px] border border-[#253244] bg-[#151D28] p-3 space-y-2">
+                        <div className="flex flex-wrap items-center gap-2.5">
+                          <StatusBadge status={submitResult.status} />
+                          {submitResult.totalTests > 0 && (
+                            <span className="font-mono text-xs text-[#E2E8F0]">
+                              {submitResult.testsPassed ?? 0}/{submitResult.totalTests} passed
+                              {submitResult.hiddenTestsTotal > 0 ? ` (Hidden: ${submitResult.hiddenTestsPassed ?? 0}/${submitResult.hiddenTestsTotal})` : ''}
+                            </span>
+                          )}
+                          <span className="text-[#94A3B8] font-mono">Runtime: {formatMetric(submitResult.runtime)}</span>
+                          <span className="text-[#94A3B8] font-mono">Memory: {formatMetric(submitResult.memory)}</span>
+                        </div>
+                        {(submitResult.error || submitResult.stderr) && (
+                          <pre className="p-2 rounded bg-rose-950/40 border border-rose-500/30 text-rose-300 whitespace-pre-wrap font-mono">
+                            {submitResult.error || submitResult.stderr}
+                          </pre>
+                        )}
+                      </div>
+                    ) : (
+                      <p className="text-slate-500">Submit your solution to see the authoritative judge verdict here.</p>
+                    )}
+                  </div>
+                )}
+
+                {/* Console */}
+                {bottomTab === 'console' && (
+                  <div className="space-y-1.5 font-mono text-[11px]">
+                    {consoleLogs.length === 0 ? (
+                      <p className="text-slate-500">Activity log from Run, Submit, Save, and AI actions will appear here.</p>
+                    ) : (
+                      consoleLogs.map((log) => (
+                        <div key={log.id} className="flex items-center gap-2.5 px-2 py-1 rounded bg-[#151D28] border border-[#253244]">
+                          <span className="text-[#64748B] shrink-0">{log.time}</span>
+                          <span className={log.level === 'error' ? 'text-rose-300' : log.level === 'success' ? 'text-[#31C48D]' : 'text-[#E2E8F0]'}>
+                            {log.label}
+                          </span>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                )}
+
+                {/* AI Feedback */}
+                {bottomTab === 'aifeedback' && (
+                  <div>
+                    {aiFeedback ? (
+                      <div className="rounded-[10px] border border-[#8B7CFF]/35 bg-[#151D28] p-3 space-y-1.5">
+                        <div className="flex items-center justify-between text-[10px] text-[#94A3B8]">
+                          <span className="font-bold text-[#8B7CFF]">{aiFeedback.toolLabel}</span>
+                          <span className="font-mono">{aiFeedback.at}</span>
+                        </div>
+                        <pre className="whitespace-pre-wrap font-sans text-xs text-[#E2E8F0] leading-relaxed">
+                          {aiFeedback.reply}
+                        </pre>
+                      </div>
+                    ) : (
+                      <p className="text-slate-500">Run any tool in NexQode AI Intelligence (right panel) to pin feedback here.</p>
+                    )}
+                  </div>
+                )}
+
                 {/* Dry Run */}
                 {bottomTab === 'dryrun' && (
                   <div className="space-y-3">
@@ -1311,6 +1676,37 @@ export default function ProblemDetail() {
             )}
           </div>
         </div>
+
+        {/* RIGHT — NexQode AI Intelligence Panel (collapsible & resizable) */}
+        {aiOpen && (
+          <>
+            <div
+              role="separator"
+              aria-orientation="vertical"
+              aria-label="Resize AI panel"
+              onPointerDown={startHorizontalResize('right')}
+              className="hidden xl:block w-1 cursor-col-resize bg-[#253244]/40 hover:bg-[#8B7CFF]/70 transition-colors shrink-0"
+            />
+            <div style={{ width: `${aiWidth}px` }} className="hidden xl:flex flex-col shrink-0 overflow-hidden">
+              <AiIntelligencePanel
+                problem={problem}
+                problemId={id}
+                language={language}
+                code={code}
+                lastVerdict={submitResult?.status || runResult?.data?.status || ''}
+                lastError={submitResult?.stderr || submitResult?.error || runResult?.data?.stderr || runResult?.message || ''}
+                lastOutput={runResult?.data?.output || runResult?.data?.stdout || ''}
+                requestedTool={aiRequestedTool}
+                onToolRequestHandled={() => setAiRequestedTool(null)}
+                onFeedbackUpdate={(entry) => {
+                  setAiFeedback(entry)
+                  appendLog(`AI ${entry.toolLabel} completed`, 'info')
+                }}
+                onCollapse={() => setAiOpen(false)}
+              />
+            </div>
+          </>
+        )}
       </div>
     </div>
   )

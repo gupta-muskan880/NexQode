@@ -1,44 +1,57 @@
 import { describe, it, expect } from 'vitest'
 import { BADGE_META, computeBadgeProgress } from './BadgeArtwork'
 
-describe('BadgeArtwork metadata & real progress calculation', () => {
-  it('maps all 13 real backend badge IDs with valid rarity and positive targets', () => {
+describe('BadgeArtwork metadata & 24 real achievement emblems', () => {
+  it('defines all 24 real NexQode achievement IDs with valid rarity and positive targets', () => {
     const ids = Object.keys(BADGE_META).sort()
+    expect(ids.length).toBe(24)
     expect(ids).toEqual([
-      'bookmark_10',
-      'easy_20',
-      'easy_5',
-      'first_solve',
-      'hard_1',
-      'hard_10',
-      'medium_20',
-      'medium_5',
-      'streak_3',
-      'streak_30',
-      'streak_7',
-      'total_100',
-      'total_50',
-    ])
+      'ai_apprentice',
+      'array_explorer',
+      'century_coder',
+      'comeback_coder',
+      'debug_master',
+      'dp_strategist',
+      'first_quest',
+      'graph_explorer',
+      'interview_ready',
+      'mistake_master',
+      'multi_language_coder',
+      'no_hint_needed',
+      'on_a_roll',
+      'perfect_submission',
+      'problem_explorer',
+      'problem_solver',
+      'rising_coder',
+      'speed_runner',
+      'sql_explorer',
+      'string_specialist',
+      'tree_master',
+      'week_warrior',
+      'wisdom_seeker',
+      'monthly_master',
+    ].sort())
+
     for (const id of ids) {
       expect(['Common', 'Rare', 'Epic', 'Legendary']).toContain(BADGE_META[id].rarity)
       expect(BADGE_META[id].target).toBeGreaterThan(0)
     }
   })
 
-  it('computes honest capped progress percentages from real /user/stats values', () => {
-    expect(computeBadgeProgress('total_50', { solved: 12 })).toEqual({
+  it('computes capped progress percentages without fabricating unlocks', () => {
+    expect(computeBadgeProgress('problem_solver', { solved: 12 })).toEqual({
       current: 12,
       target: 50,
       pct: 24,
       rarity: 'Epic',
     })
-    expect(computeBadgeProgress('streak_7', { streak: 14 })).toEqual({
+    expect(computeBadgeProgress('week_warrior', { streak: 14 })).toEqual({
       current: 7,
       target: 7,
       pct: 100,
       rarity: 'Rare',
     })
-    expect(computeBadgeProgress('hard_1', {})).toEqual({
+    expect(computeBadgeProgress('comeback_coder', {})).toEqual({
       current: 0,
       target: 1,
       pct: 0,
