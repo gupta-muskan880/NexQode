@@ -29,19 +29,19 @@ export function AuthProvider({ children }) {
   }, [])
 
   const signup = async (username, email, password) => {
-    const res = await api.post('/signup', { username, email, password })
+    const res = await api.post('/api/signup', { username, email, password })
     applySession(res.data)
     return res.data
   }
 
   const login = async (email, password) => {
-    const res = await api.post('/login', { email, password })
+    const res = await api.post('/api/login', { email, password })
     applySession(res.data)
     return res.data
   }
 
   const logout = () => {
-    api.post('/logout').catch(() => {})
+    api.post('/api/logout').catch(() => {})
     applySession(null)
   }
 

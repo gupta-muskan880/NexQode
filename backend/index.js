@@ -94,8 +94,25 @@ app.use(generalLimiter);
 
 // Resilient DB initialization with auto-seeding — bound to direct execution so
 // the test runner can require the app without attempting Mongo connections.
+// On Vercel serverless, initialize lazily once per cold start before handling requests.
+let serverlessDbInitPromise = null;
 if (require.main === module) {
   initDB();
+} else if (process.env.VERCEL) {
+  app.use(async (req, res, next) => {
+    if (!serverlessDbInitPromise) {
+      serverlessDbInitPromise = initDB().catch((err) => {
+        serverlessDbInitPromise = null;
+        throw err;
+      });
+    }
+    try {
+      await serverlessDbInitPromise;
+    } catch (err) {
+      console.error('Serverless DB init error:', err.message);
+    }
+    next();
+  });
 }
 
 // Mount Modular Routes — apply specific limiters before routers
@@ -117,15 +134,23 @@ const systemDesignRouter = require('./routes/systemDesign');
 const roadmapsRouter = require('./routes/roadmaps');
 const interviewsRouter = require('./routes/interviews');
 
-// Auth-specific rate limiters applied to individual endpoints
+// Auth-specific rate limiters applied to individual endpoints (root + /api aliases)
 app.use('/login', authLimiter);
 app.use('/signup', authLimiter);
+app.use('/api/login', authLimiter);
+app.use('/api/signup', authLimiter);
 app.use('/auth/forgot-password', authRecoveryLimiter);
 app.use('/auth/reset-password', authRecoveryLimiter);
 app.use('/auth/request-verification', authRecoveryLimiter);
 app.use('/auth/change-password', authRecoveryLimiter);
 app.use('/auth/account', authRecoveryLimiter);
 app.use('/auth/refresh', refreshLimiter);
+app.use('/api/auth/forgot-password', authRecoveryLimiter);
+app.use('/api/auth/reset-password', authRecoveryLimiter);
+app.use('/api/auth/request-verification', authRecoveryLimiter);
+app.use('/api/auth/change-password', authRecoveryLimiter);
+app.use('/api/auth/account', authRecoveryLimiter);
+app.use('/api/auth/refresh', refreshLimiter);
 
 // AI and execute specific limiters
 app.use('/ai', aiLimiter);
@@ -144,6 +169,7 @@ app.use('/ai', aiRouter);
 app.use('/execute', executeRouter);
 app.use('/api/coding-profiles', codingProfilesRouter);
 app.use('/api/admin', adminRouter);
+app.use('/api', authRouter);
 app.use('/api/learning', learningRouter);
 app.use('/api/sql', sqlRouter);
 app.use('/api/labs', labsRouter);
@@ -237,4 +263,7 @@ if (require.main === module) {
   });
 }
 
-module.exports = { app };
+// Export default Express app for Vercel serverless while keeping named `{ app }`
+// for integration tests (supertest).
+app.app = app;
+module.exports = app;

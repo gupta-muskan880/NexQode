@@ -8,15 +8,39 @@
     "frontend": {
       "root": "frontend",
       "framework": "vite"
-    },
-    "codehub-ui": {
-      "root": "frontend/codehub-ui",
-      "framework": "vite"
     }
   },
   "rewrites": [
     {
       "source": "/api/(.*)",
+      "destination": { "service": "backend" }
+    },
+    {
+      "source": "/auth/(.*)",
+      "destination": { "service": "backend" }
+    },
+    {
+      "source": "/user/(.*)",
+      "destination": { "service": "backend" }
+    },
+    {
+      "source": "/ai/(.*)",
+      "destination": { "service": "backend" }
+    },
+    {
+      "source": "/execute/(.*)",
+      "destination": { "service": "backend" }
+    },
+    {
+      "source": "/daily-challenge",
+      "destination": { "service": "backend" }
+    },
+    {
+      "source": "/health",
+      "destination": { "service": "backend" }
+    },
+    {
+      "source": "/ready",
       "destination": { "service": "backend" }
     },
     {

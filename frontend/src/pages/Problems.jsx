@@ -71,7 +71,7 @@ export default function Problems() {
     setLoading(true)
     setError(null)
     try {
-      const res = await api.get('/problems?limit=1500')
+      const res = await api.get('/api/problems?limit=1500')
       const data = Array.isArray(res.data) ? res.data : res.data.problems || []
       setProblems(data)
     } catch (err) {
