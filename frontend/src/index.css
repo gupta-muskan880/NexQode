@@ -1,95 +1,233 @@
-/* Google Fonts */
-@import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;500;600;700&family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap');
-
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
-/* ── Dark Mode (default) ── */
-:root,
+/* ── NexQode Midnight Aurora Design System ── */
+:root {
+  color-scheme: light dark;
+
+  /* 8px base spacing tokens */
+  --nq-radius-control: 10px;
+  --nq-radius-card: 12px;
+  --nq-radius-panel: 14px;
+
+  /* Dark (Default — Midnight Aurora) */
+  --nq-bg: #0B1017;
+  --nq-card: #151D28;
+  --nq-elevated: #1B2633;
+  --nq-card-hover: #1B2633;
+  --nq-surface: #111923;
+  --nq-input: #0E151F;
+  --nq-border: #253244;
+  --nq-border-strong: #35475F;
+  --nq-text: #E2E8F0;
+  --nq-text-secondary: #94A3B8;
+  --nq-text-muted: #64748B;
+  --nq-accent: #22D3EE;
+  --nq-accent-text: #22D3EE;
+  --nq-accent-ink: #0B1017;
+  --nq-accent-soft: rgba(34, 211, 238, 0.11);
+  --nq-secondary: #8B7CFF;
+  --nq-secondary-soft: rgba(139, 124, 255, 0.12);
+  --nq-success: #31C48D;
+  --nq-warning: #F5B942;
+  --nq-nav-bg: rgba(11, 16, 23, 0.88);
+  --nq-sidebar-bg: #0E141D;
+  --nq-code-bg: #0D131C;
+  --nq-scrollbar-track: #0B1017;
+  --nq-scrollbar-thumb: #253244;
+}
+
+:root:has(> head > meta[name="color-scheme"][content="dark"]),
 .dark {
-  --bg-primary: #090D14;
-  --bg-card:    #111827;
-  --bg-input:   #0D1117;
-  --border:     #26354A;
-  --text-primary: #F8FAFC;
-  --text-muted:   #94A3B8;
-  --text-subtle:  #374151;
+  color-scheme: dark;
+  --nq-bg: #0B1017;
+  --nq-card: #151D28;
+  --nq-elevated: #1B2633;
+  --nq-card-hover: #1B2633;
+  --nq-surface: #111923;
+  --nq-input: #0E151F;
+  --nq-border: #253244;
+  --nq-border-strong: #35475F;
+  --nq-text: #E2E8F0;
+  --nq-text-secondary: #94A3B8;
+  --nq-text-muted: #64748B;
+  --nq-accent: #22D3EE;
+  --nq-accent-text: #22D3EE;
+  --nq-accent-ink: #0B1017;
+  --nq-accent-soft: rgba(34, 211, 238, 0.11);
+  --nq-secondary: #8B7CFF;
+  --nq-secondary-soft: rgba(139, 124, 255, 0.12);
+  --nq-success: #31C48D;
+  --nq-warning: #F5B942;
+  --nq-nav-bg: rgba(11, 16, 23, 0.88);
+  --nq-sidebar-bg: #0E141D;
+  --nq-code-bg: #0D131C;
+  --nq-scrollbar-track: #0B1017;
+  --nq-scrollbar-thumb: #253244;
 }
 
-/* ── Light Mode ── */
+:root:has(> head > meta[name="color-scheme"][content="light"]),
 .light {
-  --bg-primary: #F0F4F8;
-  --bg-card:    #FFFFFF;
-  --bg-input:   #F8FAFC;
-  --border:     #CBD5E1;
-  --text-primary: #0F172A;
-  --text-muted:   #475569;
-  --text-subtle:  #94A3B8;
+  color-scheme: light;
+  --nq-bg: #F6F8FB;
+  --nq-card: #FFFFFF;
+  --nq-elevated: #F1F5F9;
+  --nq-card-hover: #F1F5F9;
+  --nq-surface: #F1F5F9;
+  --nq-input: #FFFFFF;
+  --nq-border: #E2E8F0;
+  --nq-border-strong: #94A3B8;
+  --nq-text: #0F172A;
+  --nq-text-secondary: #475569;
+  --nq-text-muted: #64748B;
+  --nq-accent: #0891B2;
+  --nq-accent-text: #0E7490;
+  --nq-accent-ink: #FFFFFF;
+  --nq-accent-soft: rgba(14, 116, 144, 0.1);
+  --nq-secondary: #6D5CE7;
+  --nq-secondary-soft: rgba(109, 92, 231, 0.1);
+  --nq-success: #059669;
+  --nq-warning: #D97706;
+  --nq-nav-bg: rgba(255, 255, 255, 0.92);
+  --nq-sidebar-bg: #FFFFFF;
+  --nq-code-bg: #0D131C;
+  --nq-scrollbar-track: #F1F5F9;
+  --nq-scrollbar-thumb: #94A3B8;
 }
 
-/* ── Base ── */
-*,
-*::before,
-*::after {
-  box-sizing: border-box;
-  margin: 0;
-  padding: 0;
-}
+@layer base {
+  html {
+    font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    scrollbar-color: var(--nq-scrollbar-thumb) var(--nq-scrollbar-track);
+    accent-color: var(--nq-accent-text);
+  }
 
-html {
-  scroll-behavior: smooth;
-}
+  body {
+    background-color: var(--nq-bg);
+    color: var(--nq-text);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    overflow-x: hidden;
+  }
 
-@media (prefers-reduced-motion: reduce) {
-  html { scroll-behavior: auto; }
-  *,
-  *::before,
-  *::after {
-    animation-duration:        0.01ms !important;
-    animation-iteration-count: 1      !important;
-    transition-duration:       0.01ms !important;
+  h1, h2, h3, h4 {
+    font-family: 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif;
+    letter-spacing: -0.02em;
+  }
+
+  code, pre, kbd, .font-mono {
+    font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  }
+
+  :where(a:any-link, button, input, select, textarea, summary, [tabindex]):focus-visible {
+    outline: 2px solid var(--nq-accent);
+    outline-offset: 2px;
   }
 }
 
-body {
-  background-color: var(--bg-primary);
-  color:            var(--text-primary);
-  font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
-  -webkit-font-smoothing: antialiased;
-  transition: background-color 0.3s ease, color 0.3s ease;
+/* Controlled Midnight Aurora hairline divider */
+.nq-aurora-line {
+  background: linear-gradient(90deg, rgba(34, 211, 238, 0.55), rgba(139, 124, 255, 0.45), transparent);
 }
 
-h1, h2, h3, h4, h5, h6 {
-  font-family: 'Space Grotesk', sans-serif;
-  font-weight: 600;
-  line-height: 1.2;
+/* Lightweight badge unlock animation */
+@keyframes nq-badge-pop {
+  0% { transform: scale(0.92); opacity: 0.7; }
+  60% { transform: scale(1.03); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
 }
 
-/* Smooth theme transitions on all elements */
-*,
-*::before,
-*::after {
-  transition: background-color 0.25s ease, border-color 0.25s ease, color 0.2s ease;
+.nq-badge-unlocked {
+  animation: nq-badge-pop 0.45s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-/* ── Utility: Page wrapper — replaces hardcoded style={{ backgroundColor }} ── */
-.page-bg {
-  background-color: var(--bg-primary);
-  min-height: 100vh;
+/* Subtle interactive surface polish */
+.nq-panel {
+  background-color: var(--nq-card);
+  border: 1px solid var(--nq-border);
+  border-radius: var(--nq-radius-panel);
+  transition: border-color 180ms ease, background-color 180ms ease;
 }
 
-.card-bg {
-  background-color: var(--bg-card);
+.nq-panel-hover:hover {
+  border-color: var(--nq-border-strong);
+  background-color: var(--nq-elevated);
 }
 
-/* ── Light mode overrides for Monaco editor wrapper ── */
-.light .monaco-editor-wrapper {
-  background-color: #f8fafc !important;
+/* Skip to main content link */
+.skip-link {
+  position: fixed;
+  top: -4rem;
+  left: 1rem;
+  z-index: 100;
+  padding: 0.625rem 1rem;
+  border-radius: 0.625rem;
+  font-size: 0.875rem;
+  font-weight: 700;
+  background-color: var(--nq-accent);
+  color: var(--nq-accent-ink);
+  transition: top 0.15s ease;
 }
 
-/* ── Scrollbar ── */
-::-webkit-scrollbar { width: 6px; height: 6px; }
-::-webkit-scrollbar-track { background: transparent; }
-.dark  ::-webkit-scrollbar-thumb { background: #26354A; border-radius: 3px; }
-.light ::-webkit-scrollbar-thumb { background: #CBD5E1; border-radius: 3px; }
+.skip-link:focus {
+  top: 1rem;
+}
+
+/* Always keep code blocks readable in dark surface */
+.nq-code-surface {
+  color-scheme: dark;
+  background-color: var(--nq-code-bg);
+  color: #E2E8F0;
+}
+
+/* Subtle architectural grid background */
+.nq-grid-bg {
+  background-image:
+    linear-gradient(to right, rgba(37, 50, 68, 0.32) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(37, 50, 68, 0.32) 1px, transparent 1px);
+  background-size: 40px 40px;
+}
+
+.light .nq-grid-bg {
+  background-image:
+    linear-gradient(to right, rgba(148, 163, 184, 0.18) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(148, 163, 184, 0.18) 1px, transparent 1px);
+  background-size: 40px 40px;
+}
+
+/* Scrollbar fallback for older WebKit browsers */
+@supports not (scrollbar-color: auto) {
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  ::-webkit-scrollbar-track {
+    background: var(--nq-scrollbar-track);
+  }
+  ::-webkit-scrollbar-thumb {
+    background: var(--nq-scrollbar-thumb);
+    border-radius: 9999px;
+  }
+}
+
+/* High contrast / Forced Colors Mode support */
+@media (forced-colors: active) {
+  .nq-card-border,
+  .nq-panel {
+    border: 1px solid CanvasText;
+  }
+  [aria-current="page"] {
+    outline: 2px solid Highlight;
+  }
+}
+
+/* Respect reduced motion */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

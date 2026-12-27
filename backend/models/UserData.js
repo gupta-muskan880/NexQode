@@ -9,15 +9,27 @@ const userDataSchema = new mongoose.Schema({
     updatedAt: { type: Date, default: Date.now }
   }],
   solvedProblems: [{ type: mongoose.Schema.Types.ObjectId, ref: "Problem" }],
+  easyCount: { type: Number, default: 0 },
+  mediumCount: { type: Number, default: 0 },
+  hardCount: { type: Number, default: 0 },
   badges: [{
     id: String,
     name: String,
     icon: String,
+    category: String,
+    rarity: String,
     description: String,
     earnedAt: { type: Date, default: Date.now }
   }],
   streak: { type: Number, default: 0 },
-  lastSolvedDate: { type: Date }
+  lastSolvedDate: { type: Date },
+  // Real activity tracking for AI & performance achievements (additive)
+  aiSessionCount: { type: Number, default: 0 },
+  hintedProblems: [{ type: String }],
+  comebackEarned: { type: Boolean, default: false },
+  // Universal Coding Profile — consent-gated public sharing (Phase 1, additive)
+  publicProfileEnabled: { type: Boolean, default: false },
+  publicHandle: { type: String, default: null }
 }, { timestamps: true });
 
 module.exports = mongoose.model("UserData", userDataSchema);

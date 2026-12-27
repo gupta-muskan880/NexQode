@@ -1,99 +1,47 @@
+import { useState, useEffect } from 'react'
 import {
-  BarChart, Bar, LineChart, Line, PieChart, Pie, Cell,
-  RadarChart, Radar, PolarGrid, PolarAngleAxis,
-  AreaChart, Area, XAxis, YAxis, CartesianGrid,
-  Tooltip, Legend, ResponsiveContainer
+  BarChart,
+  Bar,
+  PieChart,
+  Pie,
+  Cell,
+  AreaChart,
+  Area,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  ResponsiveContainer,
 } from 'recharts'
+import {
+  TrendingUp,
+  Target,
+  Flame,
+  Trophy,
+  PieChart as PieIcon,
+  Code2,
+  Zap,
+  Crown,
+  AlertCircle,
+} from 'lucide-react'
+import api from '../api'
+import { useAuth } from '../context/AuthContext'
+import { useTheme } from '../context/ThemeContext'
 
-// ── Mock Data ──
-const dailyActivity = [
-  { day: 'Apr 13', solved: 2 }, { day: 'Apr 14', solved: 5 },
-  { day: 'Apr 15', solved: 1 }, { day: 'Apr 16', solved: 4 },
-  { day: 'Apr 17', solved: 3 }, { day: 'Apr 18', solved: 7 },
-  { day: 'Apr 19', solved: 2 }, { day: 'Apr 20', solved: 6 },
-  { day: 'Apr 21', solved: 4 }, { day: 'Apr 22', solved: 8 },
-  { day: 'Apr 23', solved: 3 }, { day: 'Apr 24', solved: 5 },
-  { day: 'Apr 25', solved: 9 }, { day: 'Apr 26', solved: 2 },
-]
-
-const difficultyData = [
-  { name: 'Easy', solved: 120, total: 400, fill: '#4ade80' },
-  { name: 'Medium', solved: 98, total: 600, fill: '#facc15' },
-  { name: 'Hard', solved: 27, total: 200, fill: '#f87171' },
-]
-
-const topicData = [
-  { topic: 'Arrays', solved: 45 },
-  { topic: 'Trees', solved: 32 },
-  { topic: 'DP', solved: 28 },
-  { topic: 'Graphs', solved: 22 },
-  { topic: 'Strings', solved: 38 },
-  { topic: 'Linked List', solved: 18 },
-  { topic: 'Stack', solved: 15 },
-  { topic: 'Math', solved: 12 },
-]
-
-const accuracyTrend = [
-  { month: 'Nov', accuracy: 62 }, { month: 'Dec', accuracy: 68 },
-  { month: 'Jan', accuracy: 71 }, { month: 'Feb', accuracy: 74 },
-  { month: 'Mar', accuracy: 76 }, { month: 'Apr', accuracy: 78.4 },
-]
-
-const submissionPie = [
-  { name: 'Accepted', value: 245, color: '#22d3ee' },
-  { name: 'Wrong Answer', value: 48, color: '#f87171' },
-  { name: 'TLE', value: 22, color: '#facc15' },
-  { name: 'Runtime Error', value: 12, color: '#a78bfa' },
-]
-
-const langPie = [
-  { name: 'C++', value: 120, color: '#22d3ee' },
-  { name: 'Python', value: 75, color: '#4ade80' },
-  { name: 'Java', value: 50, color: '#facc15' },
-]
-
-const skillRadar = [
-  { skill: 'Algorithms', score: 65 },
-  { skill: 'Data Structures', score: 62 },
-  { skill: 'DP', score: 45 },
-  { skill: 'System Design', score: 40 },
-  { skill: 'Math', score: 55 },
-  { skill: 'Graphs', score: 50 },
-]
-
-const leaderboard = [
-  { name: 'Kinetic Dev', solved: 245, rank: 1 },
-  { name: 'AlgoMaster', solved: 312, rank: 2 },
-  { name: 'CodeNinja', solved: 289, rank: 3 },
-  { name: 'ByteWizard', solved: 267, rank: 4 },
-  { name: 'DevRocket', solved: 198, rank: 5 },
-]
-
-const heatmapData = (() => {
-  const data = []
-  const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
-  const weeks = ['W1', 'W2', 'W3', 'W4']
-  weeks.forEach(w => days.forEach(d => {
-    data.push({ week: w, day: d, count: Math.floor(Math.random() * 8) })
-  }))
-  return data
-})()
-
-const heatColor = (count) => {
-  if (count === 0) return 'bg-gray-800'
-  if (count <= 2) return 'bg-cyan-900'
-  if (count <= 4) return 'bg-cyan-700'
-  if (count <= 6) return 'bg-cyan-500'
-  return 'bg-cyan-400'
-}
-
-const CustomTooltip = ({ active, payload, label }) => {
+const CustomTooltip = ({ active, payload, label, dark }) => {
   if (active && payload?.length) {
     return (
-      <div className="bg-[#1a1d2e] border border-nx-border rounded-xl px-3 py-2 text-xs text-nx-text shadow-xl">
-        <p className="font-semibold mb-1">{label}</p>
+      <div
+        className={`p-3 rounded-xl border text-xs shadow-xl ${
+          dark ? 'bg-[#111923] border-[#263342] text-[#F8FAFC]' : 'bg-white border-slate-200 text-slate-900'
+        }`}
+      >
+        <p className="font-bold mb-1">{label}</p>
         {payload.map((p, i) => (
-          <p key={i} style={{ color: p.color }}>{p.name}: {p.value}</p>
+          <p key={i} style={{ color: p.color || '#22D3EE' }} className="font-semibold flex items-center justify-between gap-4">
+            <span>{p.name}:</span>
+            <span className="font-mono">{p.value}</span>
+          </p>
         ))}
       </div>
     )
@@ -102,233 +50,328 @@ const CustomTooltip = ({ active, payload, label }) => {
 }
 
 export default function Analytics() {
+  const { user, token } = useAuth()
+  const { dark } = useTheme()
+
+  const [analytics, setAnalytics] = useState(null)
+  const [leaderboard, setLeaderboard] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState(null)
+
+  useEffect(() => {
+    Promise.all([api.get('/api/analytics'), api.get('/api/leaderboard')])
+      .then(([analyticsRes, leaderRes]) => {
+        setAnalytics(analyticsRes.data)
+        setLeaderboard(leaderRes.data || [])
+      })
+      .catch((err) => {
+        console.error('Analytics fetch error:', err)
+        setError('Unable to load analytics data.')
+      })
+      .finally(() => setLoading(false))
+  }, [token])
+
+  const difficultyData = [
+    { name: 'Easy', value: analytics?.easyCount || 0, fill: '#10b981' },
+    { name: 'Medium', value: analytics?.mediumCount || 0, fill: '#f59e0b' },
+    { name: 'Hard', value: analytics?.hardCount || 0, fill: '#f43f5e' },
+  ]
+
+  const dailyData = analytics?.dailyActivity?.length > 0 ? analytics.dailyActivity : []
+  const langData = analytics?.languageBreakdown?.length > 0 ? analytics.languageBreakdown : []
+  const topicData = analytics?.topicBreakdown?.length > 0 ? analytics.topicBreakdown : []
+  const weakTopics = analytics?.weakTopics?.length > 0 ? analytics.weakTopics : []
+  const diffAccuracy = analytics?.difficultyAccuracy?.length > 0 ? analytics.difficultyAccuracy : []
+  const hasSolvedAny = (analytics?.totalSolved || 0) > 0
+
   return (
-    <div className="pt-14 min-h-screen bg-nx-input text-nx-text">
-      <div className="max-w-7xl mx-auto px-6 py-10">
-
-        {/* Header */}
+    <div className="pt-16 min-h-screen bg-nq-bg text-nq-text">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-10">
         <div className="mb-8">
-          <h1 className="text-3xl font-black text-nx-text mb-1">
-            📊 Analytics <span className="text-transparent bg-clip-text bg-gradient-to-r from-cyan-400 to-blue-500">Dashboard</span>
+          <p className="text-xs font-bold uppercase tracking-wider text-nq-accent-text mb-1.5">
+            Telemetry &amp; Skill Index
+          </p>
+          <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight">
+            Coding Analytics &amp; Ranks
           </h1>
-          <p className="text-nx-muted text-sm">Your complete coding performance overview</p>
+          <p className="text-sm mt-1 text-nq-muted">
+            Track your problem-solving velocity, language distribution, and global standings.
+          </p>
         </div>
 
-        {/* KPI Cards */}
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
+        {error && (
+          <div className="rounded-2xl border border-rose-200 bg-rose-50 dark:border-nq-border dark:bg-nq-card p-6 mb-7 flex items-center gap-3 text-sm text-rose-800 dark:text-rose-400">
+            <AlertCircle className="w-5 h-5 shrink-0" aria-hidden="true" />
+            <span>{error}</span>
+          </div>
+        )}
+
+        {/* KPI Summary */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-7">
           {[
-            { label: 'Total Solved', value: '245', sub: '/ 1200 problems', color: 'text-cyan-400', icon: '✅' },
-            { label: 'Accuracy Rate', value: '78.4%', sub: '+2.1% this month', color: 'text-green-400', icon: '🎯' },
-            { label: 'Current Streak', value: '15 days', sub: 'Next milestone: 20', color: 'text-yellow-400', icon: '🔥' },
-            { label: 'Global Rank', value: '#1,240', sub: 'Top 5%', color: 'text-purple-400', icon: '🏆' },
-          ].map(k => (
-            <div key={k.label} className="bg-nx-card border border-nx-border rounded-2xl p-5 hover:border-nx-border transition">
-              <div className="flex items-center justify-between mb-2">
-                <p className="text-nx-muted text-xs">{k.label}</p>
-                <span className="text-xl">{k.icon}</span>
+            { label: 'Total Solved', value: loading ? '—' : analytics?.totalSolved || 0, sub: 'problems completed', color: 'text-nq-accent-text', icon: Zap },
+            { label: 'Acceptance Rate', value: loading ? '—' : analytics?.accuracyRate || '—', sub: 'reported rate', color: 'text-emerald-700 dark:text-emerald-400', icon: Target },
+            { label: 'Active Streak', value: loading ? '—' : `${analytics?.streak ?? 0} Days`, sub: 'consecutive days', color: 'text-amber-800 dark:text-amber-400', icon: Flame },
+            { label: 'Leaderboard Rank', value: loading ? '—' : analytics?.leaderboardRank ? `#${analytics.leaderboardRank}` : '—', sub: 'global standing', color: 'text-purple-700 dark:text-purple-400', icon: Crown },
+          ].map((k) => {
+            const IconComp = k.icon
+            return (
+              <div key={k.label} className="p-5 rounded-2xl border border-slate-200 bg-nq-card shadow-sm dark:border-nq-border dark:shadow-none">
+                <div className="flex items-center justify-between mb-2">
+                  <span className="text-xs text-nq-muted font-semibold">{k.label}</span>
+                  <IconComp className={`w-4 h-4 ${k.color}`} aria-hidden="true" />
+                </div>
+                <div className={`text-3xl font-extrabold font-mono ${k.color} mb-1`}>{k.value}</div>
+                <span className="text-[11px] text-nq-subtle">{k.sub}</span>
               </div>
-              <p className={`text-3xl font-black ${k.color}`}>{k.value}</p>
-              <p className="text-gray-600 text-xs mt-1">{k.sub}</p>
-            </div>
-          ))}
+            )
+          })}
         </div>
 
-        {/* Row 1: Daily Activity + Difficulty */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-6">
-          {/* Daily Activity Line Chart */}
-          <div className="lg:col-span-2 bg-nx-card border border-nx-border rounded-2xl p-6">
-            <h2 className="text-white font-semibold mb-4">📈 Daily Solving Activity</h2>
-            <ResponsiveContainer width="100%" height={220}>
-              <AreaChart data={dailyActivity}>
-                <defs>
-                  <linearGradient id="colorSolved" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#22d3ee" stopOpacity={0.3} />
-                    <stop offset="95%" stopColor="#22d3ee" stopOpacity={0} />
-                  </linearGradient>
-                </defs>
-                <CartesianGrid strokeDasharray="3 3" stroke="#1f2937" />
-                <XAxis dataKey="day" tick={{ fill: '#6b7280', fontSize: 11 }} />
-                <YAxis tick={{ fill: '#6b7280', fontSize: 11 }} />
-                <Tooltip content={<CustomTooltip />} />
-                <Area type="monotone" dataKey="solved" stroke="#22d3ee" fill="url(#colorSolved)" strokeWidth={2} name="Problems Solved" />
-              </AreaChart>
-            </ResponsiveContainer>
+        {/* Charts Row 1 */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 mb-7">
+          <div className="lg:col-span-8 p-6 rounded-2xl border border-nq-border bg-nq-card">
+            <h2 className="text-base font-bold mb-4 flex items-center gap-2">
+              <TrendingUp className="w-4 h-4 text-nq-accent-text" aria-hidden="true" />
+              <span>Problem Solving Velocity</span>
+            </h2>
+            {dailyData.length > 0 ? (
+              <div className="h-64">
+                <ResponsiveContainer width="100%" height="100%">
+                  <AreaChart data={dailyData}>
+                    <defs>
+                      <linearGradient id="colorSolved" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="5%" stopColor="#22D3EE" stopOpacity={0.35} />
+                        <stop offset="95%" stopColor="#22D3EE" stopOpacity={0.0} />
+                      </linearGradient>
+                    </defs>
+                    <CartesianGrid strokeDasharray="3 3" stroke={dark ? '#263342' : '#e2e8f0'} />
+                    <XAxis dataKey="day" tick={{ fill: '#94a3b8', fontSize: 11 }} />
+                    <YAxis tick={{ fill: '#94a3b8', fontSize: 11 }} />
+                    <Tooltip content={<CustomTooltip dark={dark} />} />
+                    <Area type="monotone" dataKey="solved" stroke="#22D3EE" strokeWidth={2.5} fill="url(#colorSolved)" name="Solved" />
+                  </AreaChart>
+                </ResponsiveContainer>
+              </div>
+            ) : (
+              <div className="h-64 flex items-center justify-center text-xs text-nq-muted border border-dashed border-nq-border rounded-xl">
+                Submit solutions to generate your daily activity curve.
+              </div>
+            )}
           </div>
 
-          {/* Difficulty Pie */}
-          <div className="bg-nx-card border border-nx-border rounded-2xl p-6">
-            <h2 className="text-white font-semibold mb-4">🎯 Difficulty Split</h2>
-            <ResponsiveContainer width="100%" height={180}>
-              <PieChart>
-                <Pie data={difficultyData} cx="50%" cy="50%" innerRadius={50} outerRadius={75} dataKey="solved" paddingAngle={3}>
-                  {difficultyData.map((d, i) => <Cell key={i} fill={d.fill} />)}
-                </Pie>
-                <Tooltip content={<CustomTooltip />} />
-              </PieChart>
-            </ResponsiveContainer>
-            <div className="flex justify-center gap-4 mt-2">
-              {difficultyData.map(d => (
-                <div key={d.name} className="flex items-center gap-1.5">
-                  <div className="w-2.5 h-2.5 rounded-full" style={{ background: d.fill }} />
-                  <span className="text-xs text-nx-muted">{d.name}: <span className="text-white font-semibold">{d.solved}</span></span>
+          <div className="lg:col-span-4 p-6 rounded-2xl border border-nq-border bg-nq-card flex flex-col justify-between">
+            <div>
+              <h2 className="text-base font-bold mb-4 flex items-center gap-2">
+                <PieIcon className="w-4 h-4 text-emerald-700 dark:text-emerald-400" aria-hidden="true" />
+                <span>Difficulty Ratio</span>
+              </h2>
+              {hasSolvedAny ? (
+                <div className="h-48">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <PieChart>
+                      <Pie data={difficultyData} dataKey="value" nameKey="name" cx="50%" cy="50%" innerRadius={48} outerRadius={72} paddingAngle={4}>
+                        {difficultyData.map((entry, index) => (
+                          <Cell key={`cell-${index}`} fill={entry.fill} />
+                        ))}
+                      </Pie>
+                      <Tooltip content={<CustomTooltip dark={dark} />} />
+                    </PieChart>
+                  </ResponsiveContainer>
                 </div>
-              ))}
+              ) : (
+                <div className="h-48 flex items-center justify-center text-xs text-nq-muted border border-dashed border-nq-border rounded-xl">
+                  No solved problems yet.
+                </div>
+              )}
             </div>
-          </div>
-        </div>
 
-        {/* Row 2: Topic Bar + Accuracy Trend */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
-          {/* Topic Bar Chart */}
-          <div className="bg-nx-card border border-nx-border rounded-2xl p-6">
-            <h2 className="text-white font-semibold mb-4">📦 Topic-wise Solved</h2>
-            <ResponsiveContainer width="100%" height={220}>
-              <BarChart data={topicData} layout="vertical">
-                <CartesianGrid strokeDasharray="3 3" stroke="#1f2937" horizontal={false} />
-                <XAxis type="number" tick={{ fill: '#6b7280', fontSize: 11 }} />
-                <YAxis dataKey="topic" type="category" tick={{ fill: '#9ca3af', fontSize: 11 }} width={70} />
-                <Tooltip content={<CustomTooltip />} />
-                <Bar dataKey="solved" fill="#22d3ee" radius={[0, 6, 6, 0]} name="Solved" />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-
-          {/* Accuracy Trend */}
-          <div className="bg-nx-card border border-nx-border rounded-2xl p-6">
-            <h2 className="text-white font-semibold mb-4">📉 Accuracy Trend</h2>
-            <ResponsiveContainer width="100%" height={220}>
-              <LineChart data={accuracyTrend}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#1f2937" />
-                <XAxis dataKey="month" tick={{ fill: '#6b7280', fontSize: 11 }} />
-                <YAxis domain={[55, 85]} tick={{ fill: '#6b7280', fontSize: 11 }} unit="%" />
-                <Tooltip content={<CustomTooltip />} />
-                <Line type="monotone" dataKey="accuracy" stroke="#a78bfa" strokeWidth={2.5} dot={{ fill: '#a78bfa', r: 4 }} name="Accuracy %" />
-              </LineChart>
-            </ResponsiveContainer>
-          </div>
-        </div>
-
-        {/* Row 3: Skill Radar + Submission Pie + Language Pie */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-6">
-          {/* Skill Radar */}
-          <div className="bg-nx-card border border-nx-border rounded-2xl p-6">
-            <h2 className="text-white font-semibold mb-4">🕸 Skill Radar</h2>
-            <ResponsiveContainer width="100%" height={220}>
-              <RadarChart data={skillRadar}>
-                <PolarGrid stroke="#1f2937" />
-                <PolarAngleAxis dataKey="skill" tick={{ fill: '#9ca3af', fontSize: 10 }} />
-                <Radar name="Score" dataKey="score" stroke="#22d3ee" fill="#22d3ee" fillOpacity={0.2} strokeWidth={2} />
-                <Tooltip content={<CustomTooltip />} />
-              </RadarChart>
-            </ResponsiveContainer>
-          </div>
-
-          {/* Submission Result Pie */}
-          <div className="bg-nx-card border border-nx-border rounded-2xl p-6">
-            <h2 className="text-white font-semibold mb-4">📋 Submission Results</h2>
-            <ResponsiveContainer width="100%" height={180}>
-              <PieChart>
-                <Pie data={submissionPie} cx="50%" cy="50%" outerRadius={70} dataKey="value" paddingAngle={2}>
-                  {submissionPie.map((d, i) => <Cell key={i} fill={d.color} />)}
-                </Pie>
-                <Tooltip content={<CustomTooltip />} />
-              </PieChart>
-            </ResponsiveContainer>
-            <div className="grid grid-cols-2 gap-1 mt-2">
-              {submissionPie.map(d => (
-                <div key={d.name} className="flex items-center gap-1.5">
-                  <div className="w-2 h-2 rounded-full flex-shrink-0" style={{ background: d.color }} />
-                  <span className="text-xs text-nx-muted truncate">{d.name}: <span className="text-nx-text">{d.value}</span></span>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {/* Language Pie */}
-          <div className="bg-nx-card border border-nx-border rounded-2xl p-6">
-            <h2 className="text-white font-semibold mb-4">💻 Language Usage</h2>
-            <ResponsiveContainer width="100%" height={180}>
-              <PieChart>
-                <Pie data={langPie} cx="50%" cy="50%" innerRadius={40} outerRadius={70} dataKey="value" paddingAngle={3}>
-                  {langPie.map((d, i) => <Cell key={i} fill={d.color} />)}
-                </Pie>
-                <Tooltip content={<CustomTooltip />} />
-              </PieChart>
-            </ResponsiveContainer>
-            <div className="flex justify-center gap-4 mt-2">
-              {langPie.map(d => (
-                <div key={d.name} className="flex items-center gap-1.5">
-                  <div className="w-2.5 h-2.5 rounded-full" style={{ background: d.color }} />
-                  <span className="text-xs text-nx-muted">{d.name}: <span className="text-white font-semibold">{d.value}</span></span>
-                </div>
-              ))}
+            <div className="grid grid-cols-3 gap-2 pt-4 border-t border-nq-border text-center">
+              <div>
+                <span className="text-[11px] text-emerald-800 dark:text-emerald-400 font-bold block">Easy</span>
+                <span className="text-sm font-extrabold font-mono">{analytics?.easyCount || 0}</span>
+              </div>
+              <div>
+                <span className="text-[11px] text-amber-800 dark:text-amber-400 font-bold block">Medium</span>
+                <span className="text-sm font-extrabold font-mono">{analytics?.mediumCount || 0}</span>
+              </div>
+              <div>
+                <span className="text-[11px] text-rose-800 dark:text-rose-400 font-bold block">Hard</span>
+                <span className="text-sm font-extrabold font-mono">{analytics?.hardCount || 0}</span>
+              </div>
             </div>
           </div>
         </div>
 
-        {/* Row 4: Heatmap + Leaderboard */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          {/* Activity Heatmap */}
-          <div className="bg-nx-card border border-nx-border rounded-2xl p-6">
-            <h2 className="text-white font-semibold mb-4">🗓 Activity Heatmap</h2>
-            <div className="flex gap-1">
-              {['W1', 'W2', 'W3', 'W4'].map(w => (
-                <div key={w} className="flex flex-col gap-1 flex-1">
-                  <p className="text-gray-600 text-xs text-center mb-1">{w}</p>
-                  {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(d => {
-                    const cell = heatmapData.find(h => h.week === w && h.day === d)
-                    return (
-                      <div key={d} title={`${d} ${w}: ${cell?.count || 0} problems`}
-                        className={`w-full aspect-square rounded-sm ${heatColor(cell?.count || 0)} cursor-pointer hover:opacity-80 transition`} />
-                    )
-                  })}
+        {/* Charts Row 2 */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          <div className="lg:col-span-5 p-6 rounded-2xl border border-nq-border bg-nq-card">
+            <h2 className="text-base font-bold mb-4 flex items-center gap-2">
+              <Code2 className="w-4 h-4 text-nq-accent-text" aria-hidden="true" />
+              <span>Language Distribution</span>
+            </h2>
+            {langData.length > 0 ? (
+              <div className="h-64">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={langData}>
+                    <CartesianGrid strokeDasharray="3 3" stroke={dark ? '#263342' : '#e2e8f0'} />
+                    <XAxis dataKey="name" tick={{ fill: '#94a3b8', fontSize: 11 }} />
+                    <YAxis tick={{ fill: '#94a3b8', fontSize: 11 }} />
+                    <Tooltip content={<CustomTooltip dark={dark} />} />
+                    <Bar dataKey="value" fill="#22D3EE" radius={[6, 6, 0, 0]} name="Submissions" />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            ) : (
+              <div className="h-64 flex items-center justify-center text-xs text-nq-muted border border-dashed border-nq-border rounded-xl">
+                No language submissions recorded yet.
+              </div>
+            )}
+          </div>
+
+          <div className="lg:col-span-7 p-6 rounded-2xl border border-nq-border bg-nq-card">
+            <div className="flex items-center justify-between mb-4">
+              <h2 className="text-base font-bold flex items-center gap-2">
+                <Trophy className="w-4 h-4 text-amber-700 dark:text-amber-400" aria-hidden="true" />
+                <span>Global Leaderboard</span>
+              </h2>
+              <span className="text-xs text-nq-accent-text font-semibold">Top Coders</span>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr className="border-b border-nq-border text-nq-muted">
+                    <th scope="col" className="pb-3 font-semibold w-16">Rank</th>
+                    <th scope="col" className="pb-3 font-semibold">Engineer</th>
+                    <th scope="col" className="pb-3 font-semibold text-center">Solved</th>
+                    <th scope="col" className="pb-3 font-semibold text-right">Streak</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-nq-border">
+                  {leaderboard.map((coder) => (
+                    <tr key={coder.rank} className="hover:bg-nq-card-hover transition-colors">
+                      <td className="py-3 font-mono font-bold text-nq-muted">#{coder.rank}</td>
+                      <td className="py-3 font-bold flex items-center gap-2">
+                        <span className="w-7 h-7 rounded-md bg-nq-surface border border-nq-border flex items-center justify-center text-nq-accent-text font-bold text-xs">
+                          {coder.username?.[0]?.toUpperCase() || '?'}
+                        </span>
+                        <span>{coder.username}</span>
+                        {coder.username === user?.username && (
+                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#22D3EE]/15 text-nq-accent-text font-bold">
+                            You
+                          </span>
+                        )}
+                      </td>
+                      <td className="py-3 text-center text-nq-accent-text font-bold font-mono">{coder.solved}</td>
+                      <td className="py-3 text-right text-amber-800 dark:text-amber-400 font-bold font-mono">
+                        <span className="inline-flex items-center gap-1 justify-end">
+                          <Flame className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>{coder.streak}d</span>
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        {/* Difficulty Accuracy Breakdown */}
+        {diffAccuracy.length > 0 && (
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mt-7">
+            {diffAccuracy.map((d) => {
+              const colorMap = {
+                Easy: 'text-emerald-700 dark:text-[#31C48D]',
+                Medium: 'text-amber-800 dark:text-[#F5B942]',
+                Hard: 'text-rose-700 dark:text-rose-400',
+              }
+              return (
+                <div key={d.difficulty} className="p-4 rounded-[14px] border border-nq-border bg-nq-card flex items-center justify-between">
+                  <div>
+                    <p className={`text-xs font-bold ${colorMap[d.difficulty] || 'text-nq-text'}`}>{d.difficulty} Accuracy</p>
+                    <p className="text-[11px] text-nq-muted mt-0.5">{d.accepted}/{d.attempts} accepted · {d.solved} solved</p>
+                  </div>
+                  <span className={`text-2xl font-extrabold font-mono ${colorMap[d.difficulty] || 'text-nq-text'}`}>
+                    {d.accuracy !== null ? `${d.accuracy}%` : '—'}
+                  </span>
                 </div>
-              ))}
-              <div className="flex flex-col justify-end gap-1 ml-2">
-                {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(d => (
-                  <p key={d} className="text-gray-600 text-xs h-4 flex items-center">{d}</p>
+              )
+            })}
+          </div>
+        )}
+
+        {/* Topic-wise Performance & Weak Topics */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 mt-7">
+          <div className="lg:col-span-8 p-6 rounded-2xl border border-nq-border bg-nq-card">
+            <h2 className="text-base font-bold mb-4 flex items-center gap-2">
+              <Target className="w-4 h-4 text-nq-accent-text" aria-hidden="true" />
+              <span>Topic-wise Performance</span>
+            </h2>
+            {topicData.length > 0 ? (
+              <div className="space-y-3">
+                {topicData.map((t) => (
+                  <div key={t.topic} className="space-y-1">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-semibold text-nq-text">{t.topic}</span>
+                      <span className="font-mono text-nq-muted">
+                        {t.accepted}/{t.attempts} accepted ({t.accuracy}%)
+                      </span>
+                    </div>
+                    <div className="h-2 rounded-full bg-nq-surface border border-nq-border overflow-hidden">
+                      <div
+                        className={`h-full rounded-full ${
+                          t.accuracy >= 70
+                            ? 'bg-emerald-500'
+                            : t.accuracy >= 40
+                              ? 'bg-amber-500'
+                              : 'bg-rose-500'
+                        }`}
+                        style={{ width: `${Math.max(4, t.accuracy)}%` }}
+                      />
+                    </div>
+                  </div>
                 ))}
               </div>
-            </div>
-            <div className="flex items-center gap-2 mt-4">
-              <span className="text-nx-muted text-xs">Less</span>
-              {['bg-gray-800', 'bg-cyan-900', 'bg-cyan-700', 'bg-cyan-500', 'bg-cyan-400'].map(c => (
-                <div key={c} className={`w-3 h-3 rounded-sm ${c}`} />
-              ))}
-              <span className="text-nx-muted text-xs">More</span>
-            </div>
+            ) : (
+              <div className="h-40 flex items-center justify-center text-xs text-nq-muted border border-dashed border-nq-border rounded-xl">
+                Submit judged solutions to compute your topic-wise accuracy.
+              </div>
+            )}
           </div>
 
-          {/* Leaderboard */}
-          <div className="bg-nx-card border border-nx-border rounded-2xl p-6">
-            <h2 className="text-white font-semibold mb-4">🏆 Top Solvers</h2>
-            <ResponsiveContainer width="100%" height={200}>
-              <BarChart data={leaderboard}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#1f2937" />
-                <XAxis dataKey="name" tick={{ fill: '#9ca3af', fontSize: 10 }} />
-                <YAxis tick={{ fill: '#6b7280', fontSize: 11 }} />
-                <Tooltip content={<CustomTooltip />} />
-                <Bar dataKey="solved" name="Problems Solved" radius={[6, 6, 0, 0]}>
-                  {leaderboard.map((_, i) => (
-                    <Cell key={i} fill={i === 0 ? '#22d3ee' : i === 1 ? '#a78bfa' : i === 2 ? '#4ade80' : '#374151'} />
-                  ))}
-                </Bar>
-              </BarChart>
-            </ResponsiveContainer>
-            <div className="mt-4 space-y-2">
-              {leaderboard.slice(0, 3).map((u, i) => (
-                <div key={u.name} className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <span className="text-sm">{i === 0 ? '🥇' : i === 1 ? '🥈' : '🥉'}</span>
-                    <span className={`text-sm font-medium ${u.name === 'Kinetic Dev' ? 'text-cyan-400' : 'text-gray-300'}`}>{u.name}</span>
+          <div className="lg:col-span-4 p-6 rounded-2xl border border-nq-border bg-nq-card">
+            <h2 className="text-base font-bold mb-4 flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 text-rose-600 dark:text-rose-400" aria-hidden="true" />
+              <span>Weak Topics to Revise</span>
+            </h2>
+            {weakTopics.length > 0 ? (
+              <div className="space-y-2.5">
+                {weakTopics.map((wt) => (
+                  <div
+                    key={wt.topic}
+                    className="p-3 rounded-xl border border-rose-200 bg-rose-50 dark:border-rose-500/25 dark:bg-rose-500/10 flex items-center justify-between text-xs"
+                  >
+                    <div>
+                      <p className="font-bold text-rose-800 dark:text-rose-300">{wt.topic}</p>
+                      <p className="text-[11px] text-rose-700/80 dark:text-rose-400/80">
+                        {wt.accepted}/{wt.attempts} accepted
+                      </p>
+                    </div>
+                    <span className="font-mono font-extrabold text-rose-800 dark:text-rose-300">
+                      {wt.accuracy}%
+                    </span>
                   </div>
-                  <span className="text-sm text-nx-muted font-mono">{u.solved} solved</span>
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+            ) : (
+              <div className="h-40 flex items-center justify-center text-center text-xs text-nq-muted border border-dashed border-nq-border rounded-xl px-4">
+                No weak topics flagged yet (topics with ≥2 attempts and &lt;60% accuracy appear here).
+              </div>
+            )}
           </div>
         </div>
-
       </div>
     </div>
   )

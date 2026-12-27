@@ -1,5 +1,6 @@
 import { createContext, useContext, useState, useEffect } from 'react'
-import axios from 'axios'
+import api, { restoreSession } from '../api'
+import { setAccessToken, purgeLegacyStorage } from '../utils/session'
 
 const AuthContext = createContext()
 
@@ -8,48 +9,51 @@ export function AuthProvider({ children }) {
   const [token, setToken] = useState(null)
   const [loading, setLoading] = useState(true)
 
+  const applySession = (data) => {
+    setAccessToken(data?.token)
+    setToken(data?.token || null)
+    setUser(data?.user || null)
+  }
+
   useEffect(() => {
-    const token = localStorage.getItem('token')
-    const savedUser = localStorage.getItem('user')
-    if (token && savedUser) {
-      setUser(JSON.parse(savedUser))
-      setToken(token)
-      axios.defaults.headers.common['Authorization'] = `Bearer ${token}`
-    }
-    setLoading(false)
+    const onExpired = () => applySession(null)
+    window.addEventListener('nq:auth-expired', onExpired)
+
+    purgeLegacyStorage()
+    restoreSession()
+      .then(applySession)
+      .catch(() => applySession(null))
+      .finally(() => setLoading(false))
+
+    return () => window.removeEventListener('nq:auth-expired', onExpired)
   }, [])
 
   const signup = async (username, email, password) => {
-    const res = await axios.post('http://localhost:5000/signup', { username, email, password })
-    localStorage.setItem('token', res.data.token)
-    localStorage.setItem('user', JSON.stringify(res.data.user))
-    axios.defaults.headers.common['Authorization'] = `Bearer ${res.data.token}`
-    setToken(res.data.token)
-    setUser(res.data.user)
+    const res = await api.post('/api/signup', { username, email, password })
+    applySession(res.data)
     return res.data
   }
 
   const login = async (email, password) => {
-    const res = await axios.post('http://localhost:5000/login', { email, password })
-    localStorage.setItem('token', res.data.token)
-    localStorage.setItem('user', JSON.stringify(res.data.user))
-    axios.defaults.headers.common['Authorization'] = `Bearer ${res.data.token}`
-    setToken(res.data.token)
-    setUser(res.data.user)
+    const res = await api.post('/api/login', { email, password })
+    applySession(res.data)
     return res.data
   }
 
   const logout = () => {
-    localStorage.removeItem('token')
-    localStorage.removeItem('user')
-    delete axios.defaults.headers.common['Authorization']
-    setUser(null)
-    setToken(null)
+    api.post('/api/logout').catch(() => {})
+    applySession(null)
   }
 
   return (
     <AuthContext.Provider value={{ user, token, loading, signup, login, logout }}>
-      {children}
+      {loading ? (
+        <div className="min-h-screen flex items-center justify-center bg-nq-bg text-nq-muted text-sm">
+          Loading…
+        </div>
+      ) : (
+        children
+      )}
     </AuthContext.Provider>
   )
 }
