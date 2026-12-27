@@ -437,6 +437,23 @@ export default function ProblemDetail() {
   // Cleanup interval on unmount
   useEffect(() => () => clearInterval(dryRunIntervalRef.current), [])
 
+  // Keyboard shortcuts: Ctrl/Cmd+Enter = Run, Ctrl/Cmd+Shift+Enter = Submit
+  const runRef = useRef(null)
+  const submitRef = useRef(null)
+  runRef.current = handleRun
+  submitRef.current = handleSubmit
+  useEffect(() => {
+    const onKey = (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+        e.preventDefault()
+        if (e.shiftKey) submitRef.current?.()
+        else runRef.current?.()
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
   // ── AI Review ─────────────────────────────────────────────────────────────
 
   const handleReview = async () => {
@@ -528,7 +545,7 @@ export default function ProblemDetail() {
     <div className={`bg-[#0B1017] text-[#F8FAFC] flex flex-col ${fullscreen ? 'fixed inset-0 z-50' : 'pt-16 h-screen'}`}>
 
       {/* ── Top Bar ─────────────────────────────────────────────────────── */}
-      <header className="flex items-center justify-between px-4 py-2.5 bg-[#111923] border-b border-[#263342] shrink-0">
+      <header className="flex items-center justify-between px-4 py-2.5 bg-[#151D28] border-b border-[#253244] shrink-0">
         <div className="flex items-center gap-3">
           <button
             onClick={() => navigate('/problems')}
@@ -546,8 +563,8 @@ export default function ProblemDetail() {
           <button
             onClick={handleRun}
             disabled={running || submitting}
-            title="Run visible sample tests or custom input (does not mark solved)"
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded bg-slate-700 hover:bg-slate-600 text-sm font-medium transition-colors disabled:opacity-50"
+            title="Run visible sample tests or custom input (Ctrl/⌘ + Enter)"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-[10px] bg-[#1B2633] border border-[#253244] hover:border-[#35475F] text-sm font-medium transition-colors disabled:opacity-50"
           >
             {running ? <Loader2 size={14} className="animate-spin" /> : <Play size={14} />}
             {running ? 'Running…' : 'Run'}
@@ -556,16 +573,16 @@ export default function ProblemDetail() {
             onClick={handleReview}
             disabled={reviewLoading || running || submitting}
             title="AI code review"
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded bg-violet-700/80 hover:bg-violet-600 text-white text-sm font-medium transition-colors disabled:opacity-50"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-[10px] bg-[#8B7CFF]/15 border border-[#8B7CFF]/40 hover:bg-[#8B7CFF]/25 text-[#E2E8F0] text-sm font-medium transition-colors disabled:opacity-50"
           >
-            {reviewLoading ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
+            {reviewLoading ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} className="text-[#8B7CFF]" />}
             Review
           </button>
           <button
             onClick={handleSubmit}
             disabled={running || submitting}
-            title="Judge solution against all public and hidden test cases"
-            className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#22D3EE] hover:bg-[#38BDF8] text-[#0B1017] text-sm font-bold transition-colors disabled:opacity-50"
+            title="Judge solution against all public and hidden test cases (Ctrl/⌘ + Shift + Enter)"
+            className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-[10px] bg-[#22D3EE] hover:bg-[#38BDF8] text-[#0B1017] text-sm font-bold transition-colors disabled:opacity-50"
           >
             {submitting ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />}
             {submitting ? 'Judging…' : 'Submit'}

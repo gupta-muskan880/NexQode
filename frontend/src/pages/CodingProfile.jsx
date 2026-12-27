@@ -51,6 +51,7 @@ import {
 } from '../utils/profileFormat'
 import api from '../api'
 import { useAuth } from '../context/AuthContext'
+import BadgeArtwork from '../components/BadgeArtwork'
 
 function ConnectModal({ platform, onClose, onConnect }) {
   const [handle, setHandle] = useState('')
@@ -627,6 +628,7 @@ export default function CodingProfile() {
                 </div>
               </div>
             )}
+            <ProfileBadgeGallery />
           </>
         )}
       </div>
@@ -646,6 +648,53 @@ export default function CodingProfile() {
         />
       )}
     </div>
+  )
+}
+
+function ProfileBadgeGallery() {
+  const [badges, setBadges] = useState([])
+  const [total, setTotal] = useState(13)
+  useEffect(() => {
+    api
+      .get('/user/badges')
+      .then((r) => {
+        setBadges(r.data?.badges || [])
+        setTotal(r.data?.allBadges?.length || 13)
+      })
+      .catch(() => {})
+  }, [])
+  return (
+    <section className="rounded-[14px] border border-nq-border bg-nq-card p-6 space-y-4">
+      <div className="flex items-center justify-between gap-2">
+        <div>
+          <h2 className="text-sm font-bold text-nq-text flex items-center gap-2">
+            <Trophy className="w-4 h-4 text-[#F5B942]" aria-hidden="true" />
+            <span>Achievement Badges</span>
+          </h2>
+          <p className="text-[11px] text-nq-muted mt-0.5">
+            {badges.length} of {total} unlocked from verified activity
+          </p>
+        </div>
+        <Link to="/badges" className="text-xs font-semibold text-nq-accent-text hover:underline">
+          Full Gallery →
+        </Link>
+      </div>
+      {badges.length > 0 ? (
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          {badges.slice(0, 8).map((b) => (
+            <div key={b.id} className="p-3 rounded-[12px] border border-nq-border bg-nq-surface flex flex-col items-center text-center gap-1.5">
+              <BadgeArtwork id={b.id} unlocked size={44} />
+              <p className="text-xs font-bold text-nq-text truncate w-full">{b.name}</p>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className="flex items-center gap-3 text-xs text-nq-muted">
+          <BadgeArtwork id="first_solve" unlocked={false} size={44} className="shrink-0" />
+          <span>Solve verified problems and maintain streaks to display earned emblems here.</span>
+        </div>
+      )}
+    </section>
   )
 }
 

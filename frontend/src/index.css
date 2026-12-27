@@ -2,71 +2,95 @@
 @tailwind components;
 @tailwind utilities;
 
-/* ── Centralized Design Tokens ── */
+/* ── NexQode Midnight Aurora Design System ── */
 :root {
   color-scheme: light dark;
 
+  /* 8px base spacing tokens */
+  --nq-radius-control: 10px;
+  --nq-radius-card: 12px;
+  --nq-radius-panel: 14px;
+
+  /* Dark (Default — Midnight Aurora) */
   --nq-bg: #0B1017;
-  --nq-card: #111923;
-  --nq-card-hover: #16202D;
-  --nq-surface: #0F1721;
+  --nq-card: #151D28;
+  --nq-elevated: #1B2633;
+  --nq-card-hover: #1B2633;
+  --nq-surface: #111923;
   --nq-input: #0E151F;
-  --nq-border: #263342;
-  --nq-border-strong: #334457;
-  --nq-text: #F8FAFC;
+  --nq-border: #253244;
+  --nq-border-strong: #35475F;
+  --nq-text: #E2E8F0;
   --nq-text-secondary: #94A3B8;
   --nq-text-muted: #64748B;
   --nq-accent: #22D3EE;
   --nq-accent-text: #22D3EE;
   --nq-accent-ink: #0B1017;
-  --nq-accent-soft: rgba(34, 211, 238, 0.12);
+  --nq-accent-soft: rgba(34, 211, 238, 0.11);
+  --nq-secondary: #8B7CFF;
+  --nq-secondary-soft: rgba(139, 124, 255, 0.12);
+  --nq-success: #31C48D;
+  --nq-warning: #F5B942;
   --nq-nav-bg: rgba(11, 16, 23, 0.88);
+  --nq-sidebar-bg: #0E141D;
   --nq-code-bg: #0D131C;
   --nq-scrollbar-track: #0B1017;
-  --nq-scrollbar-thumb: #263342;
+  --nq-scrollbar-thumb: #253244;
 }
 
 :root:has(> head > meta[name="color-scheme"][content="dark"]),
 .dark {
   color-scheme: dark;
   --nq-bg: #0B1017;
-  --nq-card: #111923;
-  --nq-card-hover: #16202D;
-  --nq-surface: #0F1721;
+  --nq-card: #151D28;
+  --nq-elevated: #1B2633;
+  --nq-card-hover: #1B2633;
+  --nq-surface: #111923;
   --nq-input: #0E151F;
-  --nq-border: #263342;
-  --nq-border-strong: #334457;
-  --nq-text: #F8FAFC;
+  --nq-border: #253244;
+  --nq-border-strong: #35475F;
+  --nq-text: #E2E8F0;
   --nq-text-secondary: #94A3B8;
   --nq-text-muted: #64748B;
   --nq-accent: #22D3EE;
   --nq-accent-text: #22D3EE;
   --nq-accent-ink: #0B1017;
-  --nq-accent-soft: rgba(34, 211, 238, 0.12);
+  --nq-accent-soft: rgba(34, 211, 238, 0.11);
+  --nq-secondary: #8B7CFF;
+  --nq-secondary-soft: rgba(139, 124, 255, 0.12);
+  --nq-success: #31C48D;
+  --nq-warning: #F5B942;
   --nq-nav-bg: rgba(11, 16, 23, 0.88);
+  --nq-sidebar-bg: #0E141D;
   --nq-code-bg: #0D131C;
   --nq-scrollbar-track: #0B1017;
-  --nq-scrollbar-thumb: #263342;
+  --nq-scrollbar-thumb: #253244;
 }
 
 :root:has(> head > meta[name="color-scheme"][content="light"]),
 .light {
   color-scheme: light;
-  --nq-bg: #F8FAFC;
+  --nq-bg: #F6F8FB;
   --nq-card: #FFFFFF;
+  --nq-elevated: #F1F5F9;
   --nq-card-hover: #F1F5F9;
   --nq-surface: #F1F5F9;
   --nq-input: #FFFFFF;
   --nq-border: #E2E8F0;
   --nq-border-strong: #94A3B8;
   --nq-text: #0F172A;
-  --nq-text-secondary: #334155;
-  --nq-text-muted: #475569;
-  --nq-accent: #0E7490;
+  --nq-text-secondary: #475569;
+  --nq-text-muted: #64748B;
+  --nq-accent: #0891B2;
   --nq-accent-text: #0E7490;
   --nq-accent-ink: #FFFFFF;
   --nq-accent-soft: rgba(14, 116, 144, 0.1);
+  --nq-secondary: #6D5CE7;
+  --nq-secondary-soft: rgba(109, 92, 231, 0.1);
+  --nq-success: #059669;
+  --nq-warning: #D97706;
   --nq-nav-bg: rgba(255, 255, 255, 0.92);
+  --nq-sidebar-bg: #FFFFFF;
   --nq-code-bg: #0D131C;
   --nq-scrollbar-track: #F1F5F9;
   --nq-scrollbar-thumb: #94A3B8;
@@ -89,17 +113,46 @@
 
   h1, h2, h3, h4 {
     font-family: 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif;
+    letter-spacing: -0.02em;
   }
 
   code, pre, kbd, .font-mono {
     font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   }
 
-  /* Accessible keyboard focus indicator */
   :where(a:any-link, button, input, select, textarea, summary, [tabindex]):focus-visible {
     outline: 2px solid var(--nq-accent);
     outline-offset: 2px;
   }
+}
+
+/* Controlled Midnight Aurora hairline divider */
+.nq-aurora-line {
+  background: linear-gradient(90deg, rgba(34, 211, 238, 0.55), rgba(139, 124, 255, 0.45), transparent);
+}
+
+/* Lightweight badge unlock animation */
+@keyframes nq-badge-pop {
+  0% { transform: scale(0.92); opacity: 0.7; }
+  60% { transform: scale(1.03); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+.nq-badge-unlocked {
+  animation: nq-badge-pop 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Subtle interactive surface polish */
+.nq-panel {
+  background-color: var(--nq-card);
+  border: 1px solid var(--nq-border);
+  border-radius: var(--nq-radius-panel);
+  transition: border-color 180ms ease, background-color 180ms ease;
+}
+
+.nq-panel-hover:hover {
+  border-color: var(--nq-border-strong);
+  background-color: var(--nq-elevated);
 }
 
 /* Skip to main content link */
@@ -131,8 +184,8 @@
 /* Subtle architectural grid background */
 .nq-grid-bg {
   background-image:
-    linear-gradient(to right, rgba(38, 51, 66, 0.28) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(38, 51, 66, 0.28) 1px, transparent 1px);
+    linear-gradient(to right, rgba(37, 50, 68, 0.32) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(37, 50, 68, 0.32) 1px, transparent 1px);
   background-size: 40px 40px;
 }
 
@@ -160,7 +213,8 @@
 
 /* High contrast / Forced Colors Mode support */
 @media (forced-colors: active) {
-  .nq-card-border {
+  .nq-card-border,
+  .nq-panel {
     border: 1px solid CanvasText;
   }
   [aria-current="page"] {

@@ -1,10 +1,11 @@
 import { lazy, Suspense } from 'react'
 import { BrowserRouter, Routes, Route, useLocation } from 'react-router-dom'
 import { Toaster } from 'react-hot-toast'
-import { AuthProvider } from './context/AuthContext'
+import { AuthProvider, useAuth } from './context/AuthContext'
 import { ThemeProvider } from './context/ThemeContext'
 import { WorkspaceProvider } from './context/WorkspaceContext'
 import Navbar from './components/Navbar'
+import AppShell from './components/AppShell'
 import Footer from './components/Footer'
 import AIChatbot from './components/AIChatbot'
 import ProtectedRoute from './components/ProtectedRoute'
@@ -47,8 +48,47 @@ function RouteFallback() {
 
 function AppContent() {
   const { pathname } = useLocation()
+  const { user } = useAuth()
   const isAuthPage = pathname === '/login' || pathname === '/signup'
+  const isLanding = pathname === '/'
   const isWorkspacePage = pathname === '/interview' || pathname.startsWith('/problems/')
+  const useSidebarShell = Boolean(user) && !isAuthPage && !isLanding && !isWorkspacePage
+
+  const routesTree = (
+    <main id="main-content" tabIndex={-1}>
+      <Suspense fallback={<RouteFallback />}>
+        <Routes>
+          <Route path="/" element={<Home />} />
+          <Route path="/problems" element={<Problems />} />
+          <Route path="/problems/:id" element={<ProblemDetail />} />
+          <Route path="/roadmaps" element={<Roadmaps />} />
+          <Route path="/visualize" element={<AlgorithmVisualizer />} />
+          <Route path="/contests" element={<Contests />} />
+          <Route path="/about" element={<InfoPage page="about" />} />
+          <Route path="/contact" element={<InfoPage page="contact" />} />
+          <Route path="/privacy" element={<InfoPage page="privacy" />} />
+          <Route path="/terms" element={<InfoPage page="terms" />} />
+          <Route path="/login" element={<Login />} />
+          <Route path="/signup" element={<Signup />} />
+          <Route path="/dashboard" element={<ProtectedRoute><Dashboard /></ProtectedRoute>} />
+          <Route path="/learning" element={<ProtectedRoute><LearningHub /></ProtectedRoute>} />
+          <Route path="/sql" element={<SqlPlayground />} />
+          <Route path="/labs" element={<PracticeLabs />} />
+          <Route path="/career" element={<CareerHub />} />
+          <Route path="/assessments" element={<Assessments />} />
+          <Route path="/system-design" element={<SystemDesignLab />} />
+          <Route path="/admin" element={<ProtectedRoute><AdminDashboard /></ProtectedRoute>} />
+          <Route path="/profile" element={<ProtectedRoute><CodingProfile /></ProtectedRoute>} />
+          <Route path="/profile/public/:handle" element={<PublicCodingProfile />} />
+          <Route path="/analytics" element={<ProtectedRoute><Analytics /></ProtectedRoute>} />
+          <Route path="/badges" element={<ProtectedRoute><Badges /></ProtectedRoute>} />
+          <Route path="/bookmarks" element={<ProtectedRoute><Bookmarks /></ProtectedRoute>} />
+          <Route path="/interview" element={<Interview />} />
+          <Route path="/leaderboard" element={<Leaderboard />} />
+        </Routes>
+      </Suspense>
+    </main>
+  )
 
   return (
     <>
@@ -57,55 +97,29 @@ function AppContent() {
           Skip to main content
         </a>
       )}
-      {!isAuthPage && <Navbar />}
+      {!isAuthPage && !useSidebarShell && <Navbar />}
       <Toaster
         position="top-right"
         toastOptions={{
           style: {
-            background: '#111923',
-            color: '#F8FAFC',
-            border: '1px solid #263342',
+            background: '#151D28',
+            color: '#E2E8F0',
+            border: '1px solid #253244',
             borderRadius: '10px',
             fontSize: '13px',
           },
-          success: { iconTheme: { primary: '#34d399', secondary: '#111923' } },
-          error: { iconTheme: { primary: '#f87171', secondary: '#111923' } },
+          success: { iconTheme: { primary: '#31C48D', secondary: '#151D28' } },
+          error: { iconTheme: { primary: '#F43F5E', secondary: '#151D28' } },
         }}
       />
-      <main id="main-content" tabIndex={-1}>
-        <Suspense fallback={<RouteFallback />}>
-          <Routes>
-            <Route path="/" element={<Home />} />
-            <Route path="/problems" element={<Problems />} />
-            <Route path="/problems/:id" element={<ProblemDetail />} />
-            <Route path="/roadmaps" element={<Roadmaps />} />
-            <Route path="/visualize" element={<AlgorithmVisualizer />} />
-            <Route path="/contests" element={<Contests />} />
-            <Route path="/about" element={<InfoPage page="about" />} />
-            <Route path="/contact" element={<InfoPage page="contact" />} />
-            <Route path="/privacy" element={<InfoPage page="privacy" />} />
-            <Route path="/terms" element={<InfoPage page="terms" />} />
-            <Route path="/login" element={<Login />} />
-            <Route path="/signup" element={<Signup />} />
-            <Route path="/dashboard" element={<ProtectedRoute><Dashboard /></ProtectedRoute>} />
-            <Route path="/learning" element={<ProtectedRoute><LearningHub /></ProtectedRoute>} />
-            <Route path="/sql" element={<SqlPlayground />} />
-            <Route path="/labs" element={<PracticeLabs />} />
-            <Route path="/career" element={<CareerHub />} />
-            <Route path="/assessments" element={<Assessments />} />
-            <Route path="/system-design" element={<SystemDesignLab />} />
-            <Route path="/admin" element={<ProtectedRoute><AdminDashboard /></ProtectedRoute>} />
-            <Route path="/profile" element={<ProtectedRoute><CodingProfile /></ProtectedRoute>} />
-            <Route path="/profile/public/:handle" element={<PublicCodingProfile />} />
-            <Route path="/analytics" element={<ProtectedRoute><Analytics /></ProtectedRoute>} />
-            <Route path="/badges" element={<ProtectedRoute><Badges /></ProtectedRoute>} />
-            <Route path="/bookmarks" element={<ProtectedRoute><Bookmarks /></ProtectedRoute>} />
-            <Route path="/interview" element={<Interview />} />
-            <Route path="/leaderboard" element={<Leaderboard />} />
-          </Routes>
-        </Suspense>
-      </main>
-      {!isAuthPage && !isWorkspacePage && <Footer />}
+      {useSidebarShell ? (
+        <AppShell>{routesTree}</AppShell>
+      ) : (
+        <>
+          {routesTree}
+          {!isAuthPage && !isWorkspacePage && <Footer />}
+        </>
+      )}
       {!isAuthPage && <AIChatbot />}
     </>
   )

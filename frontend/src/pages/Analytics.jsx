@@ -81,6 +81,7 @@ export default function Analytics() {
   const langData = analytics?.languageBreakdown?.length > 0 ? analytics.languageBreakdown : []
   const topicData = analytics?.topicBreakdown?.length > 0 ? analytics.topicBreakdown : []
   const weakTopics = analytics?.weakTopics?.length > 0 ? analytics.weakTopics : []
+  const diffAccuracy = analytics?.difficultyAccuracy?.length > 0 ? analytics.difficultyAccuracy : []
   const hasSolvedAny = (analytics?.totalSolved || 0) > 0
 
   return (
@@ -276,6 +277,30 @@ export default function Analytics() {
             </div>
           </div>
         </div>
+
+        {/* Difficulty Accuracy Breakdown */}
+        {diffAccuracy.length > 0 && (
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mt-7">
+            {diffAccuracy.map((d) => {
+              const colorMap = {
+                Easy: 'text-emerald-700 dark:text-[#31C48D]',
+                Medium: 'text-amber-800 dark:text-[#F5B942]',
+                Hard: 'text-rose-700 dark:text-rose-400',
+              }
+              return (
+                <div key={d.difficulty} className="p-4 rounded-[14px] border border-nq-border bg-nq-card flex items-center justify-between">
+                  <div>
+                    <p className={`text-xs font-bold ${colorMap[d.difficulty] || 'text-nq-text'}`}>{d.difficulty} Accuracy</p>
+                    <p className="text-[11px] text-nq-muted mt-0.5">{d.accepted}/{d.attempts} accepted · {d.solved} solved</p>
+                  </div>
+                  <span className={`text-2xl font-extrabold font-mono ${colorMap[d.difficulty] || 'text-nq-text'}`}>
+                    {d.accuracy !== null ? `${d.accuracy}%` : '—'}
+                  </span>
+                </div>
+              )
+            })}
+          </div>
+        )}
 
         {/* Topic-wise Performance & Weak Topics */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 mt-7">

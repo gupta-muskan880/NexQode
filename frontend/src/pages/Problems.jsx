@@ -10,10 +10,14 @@ import {
   AlertCircle,
   RefreshCw,
   ExternalLink,
+  LayoutGrid,
+  List,
+  ShieldCheck,
 } from 'lucide-react'
 import api from '../api'
 import { useAuth } from '../context/AuthContext'
 import { getExternalSourceLinks } from '../components/PopularProblemsSection'
+import { EmptyStateArt, TopicGlyph } from '../components/TopicVisuals'
 
 const diffStyle = {
   Easy: 'text-emerald-800 bg-emerald-50 border-emerald-200 dark:text-emerald-400 dark:bg-emerald-500/10 dark:border-emerald-500/30',
@@ -53,6 +57,10 @@ export default function Problems() {
   const [filter, setFilter] = useState(() => searchParams.get('difficulty') || 'All')
   const [selectedTag, setSelectedTag] = useState(() => searchParams.get('tag') || 'All')
   const [selectedSource, setSelectedSource] = useState(() => searchParams.get('source') || 'All')
+  const [selectedCompany, setSelectedCompany] = useState(() => searchParams.get('company') || 'All')
+  const [statusFilter, setStatusFilter] = useState(() => searchParams.get('status') || 'All')
+  const [sortBy, setSortBy] = useState(() => searchParams.get('sort') || 'default')
+  const [viewMode, setViewMode] = useState('list')
   const [judgeableOnly, setJudgeableOnly] = useState(() => searchParams.get('judgeable') === 'true')
   const [search, setSearch] = useState(() => searchParams.get('q') || '')
   const [page, setPage] = useState(1)
@@ -109,12 +117,18 @@ export default function Problems() {
     const nextDiff = next.difficulty ?? filter
     const nextTag = next.tag ?? selectedTag
     const nextSource = next.source ?? selectedSource
+    const nextCompany = next.company ?? selectedCompany
+    const nextStatus = next.status ?? statusFilter
+    const nextSort = next.sort ?? sortBy
     const nextJudgeable = next.judgeable ?? judgeableOnly
     const nextQ = next.q ?? search
 
     if (nextDiff && nextDiff !== 'All') params.set('difficulty', nextDiff)
     if (nextTag && nextTag !== 'All') params.set('tag', nextTag)
     if (nextSource && nextSource !== 'All') params.set('source', nextSource)
+    if (nextCompany && nextCompany !== 'All') params.set('company', nextCompany)
+    if (nextStatus && nextStatus !== 'All') params.set('status', nextStatus)
+    if (nextSort && nextSort !== 'default') params.set('sort', nextSort)
     if (nextJudgeable) params.set('judgeable', 'true')
     if (nextQ && nextQ.trim()) params.set('q', nextQ.trim())
 
@@ -127,6 +141,9 @@ export default function Problems() {
     setFilter('All')
     setSelectedTag('All')
     setSelectedSource('All')
+    setSelectedCompany('All')
+    setStatusFilter('All')
+    setSortBy('default')
     setJudgeableOnly(false)
     setPage(1)
     setSearchParams({}, { replace: true })
@@ -153,13 +170,30 @@ export default function Problems() {
     return ['All', ...Array.from(srcSet)]
   }, [problems])
 
+  const allCompanies = useMemo(() => {
+    const set = new Set()
+    problems.forEach((p) => (p.companies || []).forEach((c) => c && set.add(c)))
+    return set.size > 0 ? ['All', ...Array.from(set).sort()] : []
+  }, [problems])
+
   const solvedSet = useMemo(() => new Set(solvedIds.map(String)), [solvedIds])
 
   const filtered = useMemo(() => {
     const q = search.toLowerCase().trim()
-    return problems
+    const rank = { Easy: 1, Medium: 2, Hard: 3 }
+    const base = problems
       .filter((p) => !judgeableOnly || p.judgeAvailable)
       .filter((p) => filter === 'All' || p.difficulty === filter)
+      .filter((p) => {
+        if (statusFilter === 'Solved') return solvedSet.has(String(p._id))
+        if (statusFilter === 'Unsolved') return !solvedSet.has(String(p._id))
+        return true
+      })
+      .filter(
+        (p) =>
+          selectedCompany === 'All' ||
+          (p.companies && p.companies.some((c) => c.toLowerCase() === selectedCompany.toLowerCase()))
+      )
       .filter(
         (p) =>
           selectedSource === 'All' ||
@@ -178,7 +212,11 @@ export default function Problems() {
           (p.tags && p.tags.some((t) => t.toLowerCase().includes(q)))
         )
       })
-  }, [problems, filter, selectedSource, selectedTag, judgeableOnly, search])
+    if (sortBy === 'title') return [...base].sort((a, b) => (a.title || '').localeCompare(b.title || ''))
+    if (sortBy === 'diff_asc') return [...base].sort((a, b) => (rank[a.difficulty] || 2) - (rank[b.difficulty] || 2))
+    if (sortBy === 'diff_desc') return [...base].sort((a, b) => (rank[b.difficulty] || 2) - (rank[a.difficulty] || 2))
+    return base
+  }, [problems, filter, selectedSource, selectedCompany, statusFilter, sortBy, selectedTag, judgeableOnly, solvedSet, search])
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE))
   const paginated = useMemo(() => {
@@ -408,27 +446,197 @@ export default function Problems() {
                     setJudgeableOnly(next)
                     updateParams({ judgeable: next })
                   }}
-                  className={`px-2.5 py-1 rounded-md border text-xs font-semibold transition-colors ${
+                  className={`px-2.5 py-1 rounded-[8px] border text-xs font-semibold transition-colors inline-flex items-center gap-1 ${
                     judgeableOnly
-                      ? 'bg-emerald-50 text-emerald-800 border-emerald-300 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/40'
+                      ? 'bg-emerald-50 text-emerald-800 border-emerald-300 dark:bg-[#31C48D]/15 dark:text-[#31C48D] dark:border-[#31C48D]/40'
                       : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100 dark:bg-nq-surface dark:text-nq-muted dark:border-nq-border'
                   }`}
                 >
-                  Judge-Ready Only ({counts.judgeable})
+                  <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Judge-Ready ({counts.judgeable})</span>
                 </button>
-                {(filter !== 'All' || selectedTag !== 'All' || selectedSource !== 'All' || judgeableOnly || search) && (
+                <select
+                  aria-label="Filter by status"
+                  value={statusFilter}
+                  onChange={(e) => {
+                    setStatusFilter(e.target.value)
+                    updateParams({ status: e.target.value })
+                  }}
+                  className="px-2.5 py-1 rounded-[8px] border border-nq-border bg-nq-input text-xs text-nq-text font-medium focus:outline-none focus:border-nq-accent"
+                >
+                  <option value="All">Status: All</option>
+                  <option value="Solved">Solved</option>
+                  <option value="Unsolved">Unsolved</option>
+                </select>
+                {allCompanies.length > 0 && (
+                  <select
+                    aria-label="Filter by company"
+                    value={selectedCompany}
+                    onChange={(e) => {
+                      setSelectedCompany(e.target.value)
+                      updateParams({ company: e.target.value })
+                    }}
+                    className="px-2.5 py-1 rounded-[8px] border border-nq-border bg-nq-input text-xs text-nq-text font-medium focus:outline-none focus:border-nq-accent"
+                  >
+                    {allCompanies.map((c) => (
+                      <option key={c} value={c}>Company: {c}</option>
+                    ))}
+                  </select>
+                )}
+                <select
+                  aria-label="Sort problems"
+                  value={sortBy}
+                  onChange={(e) => {
+                    setSortBy(e.target.value)
+                    updateParams({ sort: e.target.value })
+                  }}
+                  className="px-2.5 py-1 rounded-[8px] border border-nq-border bg-nq-input text-xs text-nq-text font-medium focus:outline-none focus:border-nq-accent"
+                >
+                  <option value="default">Sort: Default</option>
+                  <option value="title">Title (A–Z)</option>
+                  <option value="diff_asc">Difficulty (Easy → Hard)</option>
+                  <option value="diff_desc">Difficulty (Hard → Easy)</option>
+                </select>
+                <div className="inline-flex rounded-[8px] border border-nq-border bg-nq-surface p-0.5" role="group" aria-label="View layout">
+                  <button
+                    type="button"
+                    aria-pressed={viewMode === 'list'}
+                    aria-label="List view"
+                    onClick={() => setViewMode('list')}
+                    className={`p-1.5 rounded-[6px] transition-colors ${viewMode === 'list' ? 'bg-nq-elevated text-nq-accent-text' : 'text-nq-muted hover:text-nq-text'}`}
+                  >
+                    <List className="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={viewMode === 'grid'}
+                    aria-label="Grid view"
+                    onClick={() => setViewMode('grid')}
+                    className={`p-1.5 rounded-[6px] transition-colors ${viewMode === 'grid' ? 'bg-nq-elevated text-nq-accent-text' : 'text-nq-muted hover:text-nq-text'}`}
+                  >
+                    <LayoutGrid className="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                </div>
+                {(filter !== 'All' || selectedTag !== 'All' || selectedSource !== 'All' || selectedCompany !== 'All' || statusFilter !== 'All' || sortBy !== 'default' || judgeableOnly || search) && (
                   <button
                     type="button"
                     onClick={resetFilters}
                     className="text-xs font-semibold text-nq-accent-text hover:underline"
                   >
-                    Clear active filters
+                    Clear
                   </button>
                 )}
               </div>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {viewMode === 'list' && filtered.length > 0 && (
+              <div className="rounded-[14px] border border-nq-border bg-nq-card overflow-hidden">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead>
+                      <tr className="border-b border-nq-border bg-nq-surface text-nq-subtle">
+                        <th scope="col" className="py-3 px-4 font-semibold w-12">Status</th>
+                        <th scope="col" className="py-3 px-4 font-semibold">Problem</th>
+                        <th scope="col" className="py-3 px-4 font-semibold hidden md:table-cell">Topics</th>
+                        <th scope="col" className="py-3 px-4 font-semibold w-28">Difficulty</th>
+                        <th scope="col" className="py-3 px-4 font-semibold w-24 hidden sm:table-cell">Judge</th>
+                        <th scope="col" className="py-3 px-4 font-semibold text-right w-36">Action</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-nq-border">
+                      {paginated.map((p, i) => {
+                        const isSolved = solvedSet.has(String(p._id))
+                        return (
+                          <tr key={p._id} className="hover:bg-nq-elevated/70 transition-colors group">
+                            <td className="py-3.5 px-4">
+                              {isSolved ? (
+                                <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-[#31C48D]" aria-label="Solved" />
+                              ) : (
+                                <span className="inline-block w-3.5 h-3.5 rounded-full border border-nq-border-strong/60" aria-label="Unsolved" />
+                              )}
+                            </td>
+                            <td className="py-3.5 px-4">
+                              <Link
+                                to={`/problems/${p.slug || p._id}`}
+                                className="font-semibold text-[13px] text-nq-text group-hover:text-nq-accent-text transition-colors inline-flex items-center gap-2"
+                              >
+                                <span className="text-nq-subtle font-mono text-[11px] tabular-nums">
+                                  {(page - 1) * PAGE_SIZE + i + 1}.
+                                </span>
+                                <span>{p.title}</span>
+                              </Link>
+                              {p.companies?.length > 0 && (
+                                <div className="flex flex-wrap gap-1 mt-1">
+                                  {p.companies.slice(0, 3).map((c) => (
+                                    <span key={c} className="text-[10px] px-1.5 py-0.5 rounded bg-nq-surface border border-nq-border text-nq-muted">
+                                      {c}
+                                    </span>
+                                  ))}
+                                </div>
+                              )}
+                            </td>
+                            <td className="py-3.5 px-4 hidden md:table-cell">
+                              <div className="flex flex-wrap gap-1">
+                                {(p.tags || []).slice(0, 2).map((t) => (
+                                  <button
+                                    key={t}
+                                    type="button"
+                                    onClick={() => {
+                                      setSelectedTag(t)
+                                      updateParams({ tag: t })
+                                    }}
+                                    className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-[6px] border border-nq-border bg-nq-surface text-nq-muted hover:text-nq-text"
+                                  >
+                                    <TopicGlyph topic={t} className="w-3 h-3 text-nq-accent-text" />
+                                    <span>{t}</span>
+                                  </button>
+                                ))}
+                              </div>
+                            </td>
+                            <td className="py-3.5 px-4">
+                              <span className={`text-[11px] font-bold px-2 py-0.5 rounded border inline-flex items-center gap-1 ${diffStyle[p.difficulty] || diffStyle.Medium}`}>
+                                <span className={`w-1.5 h-1.5 rounded-full ${diffDot[p.difficulty] || 'bg-amber-600 dark:bg-amber-400'}`} aria-hidden="true" />
+                                <span>{p.difficulty}</span>
+                              </span>
+                            </td>
+                            <td className="py-3.5 px-4 hidden sm:table-cell">
+                              {p.judgeAvailable ? (
+                                <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 dark:text-[#31C48D]">
+                                  <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
+                                  <span>Ready</span>
+                                </span>
+                              ) : (
+                                <span className="text-[11px] text-nq-subtle">Ref only</span>
+                              )}
+                            </td>
+                            <td className="py-3.5 px-4 text-right whitespace-nowrap">
+                              <div className="inline-flex items-center gap-1.5">
+                                <Link
+                                  to={`/problems/${p.slug || p._id}`}
+                                  className="px-3 py-1.5 rounded-[8px] text-[11px] font-bold bg-cyan-700 text-white hover:bg-cyan-800 dark:bg-[#22D3EE] dark:text-[#0B1017] dark:hover:bg-[#38BDF8] transition-colors"
+                                >
+                                  Solve
+                                </Link>
+                                <Link
+                                  to="/interview"
+                                  state={{ problem: p }}
+                                  aria-label={`Mock interview for ${p.title}`}
+                                  className="p-1.5 rounded-[8px] border border-nq-border bg-nq-surface text-nq-muted hover:text-nq-accent-text hover:border-nq-border-strong transition-colors"
+                                >
+                                  <Mic className="w-3.5 h-3.5" aria-hidden="true" />
+                                </Link>
+                              </div>
+                            </td>
+                          </tr>
+                        )
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+
+            <div className={viewMode === 'grid' || filtered.length === 0 ? 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4' : 'hidden'}>
               {paginated.map((p, i) => {
                 const isSolved = solvedSet.has(String(p._id))
                 const extLinks = getExternalSourceLinks(p)
@@ -530,8 +738,8 @@ export default function Problems() {
 
               {/* Empty State */}
               {filtered.length === 0 && (
-                <div className="col-span-full text-center py-16 rounded-2xl border border-slate-200 bg-nq-card shadow-sm dark:border-nq-border dark:shadow-none">
-                  <Search className="w-10 h-10 mx-auto text-nq-muted mb-3" aria-hidden="true" />
+                <div className="col-span-full flex flex-col items-center text-center py-16 rounded-[14px] border border-nq-border bg-nq-card">
+                  <EmptyStateArt variant="problems" className="w-20 h-20 mb-2" />
                   <h2 className="text-lg font-bold text-nq-text">No Matching Problems Found</h2>
                   <p className="text-xs mt-1 text-nq-muted">
                     Adjust your search keywords, difficulty filter, or topic selection.
