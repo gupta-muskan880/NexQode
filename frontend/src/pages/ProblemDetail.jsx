@@ -1,540 +1,1713 @@
-import { useState, useEffect, useRef } from 'react'
-import { useParams, useNavigate } from 'react-router-dom'
+import { useState, useEffect, useCallback, useRef } from 'react'
+import { useParams, useNavigate, Link } from 'react-router-dom'
 import Editor from '@monaco-editor/react'
-import axios from 'axios'
-import AIChatbot from '../components/AIChatbot'
+import api from '../api'
+import toast from 'react-hot-toast'
+import { useWorkspace } from '../context/WorkspaceContext'
+import { useTheme } from '../context/ThemeContext'
+import AiIntelligencePanel from '../components/AiIntelligencePanel'
+import { notifyUnlockedBadges } from './Badges'
+import {
+  LANGUAGES,
+  DEFAULT_CODE,
+  VERDICT_STYLES,
+  getLanguageLabel,
+  getMonacoLang,
+  formatMetric,
+  isInfrastructureVerdict,
+} from '../utils/languages'
+import {
+  ChevronLeft,
+  Play,
+  Send,
+  RotateCcw,
+  Maximize2,
+  Minimize2,
+  Minus,
+  Plus,
+  BookOpen,
+  Lightbulb,
+  Code2,
+  MessageSquare,
+  History,
+  FlaskConical,
+  Terminal,
+  CheckCircle2,
+  XCircle,
+  Clock,
+  Cpu,
+  ChevronDown,
+  ChevronUp,
+  StickyNote,
+  Loader2,
+  Wand2,
+  Footprints,
+  ChevronRight,
+  Variable,
+  AlertTriangle,
+  Sparkles,
+  Copy,
+  Save,
+  AlignLeft,
+  PanelLeftClose,
+  PanelLeftOpen,
+  PanelRightOpen,
+  Bookmark,
+  Sun,
+  Moon,
+} from 'lucide-react'
 import Discussion from '../components/Discussion'
-import { useAuth } from '../context/AuthContext'
+import { getAccessToken } from '../utils/session'
 
-const API = 'http://localhost:5000'
+// ─── Constants ────────────────────────────────────────────────────────────────
 
-// Canonical language names sent to the backend execution service
-const LANGUAGES = [
-  { label: 'C++',        value: 'cpp',        monaco: 'cpp' },
-  { label: 'Java',       value: 'java',       monaco: 'java' },
-  { label: 'Python',     value: 'python',     monaco: 'python' },
-  { label: 'JavaScript', value: 'javascript', monaco: 'javascript' },
-]
-
-const STARTER_CODE = {
-  cpp: `#include <bits/stdc++.h>
-using namespace std;
-
-int main() {
-    // Write your solution here
-    return 0;
-}`,
-  java: `import java.util.*;
-
-public class Main {
-    public static void main(String[] args) {
-        Scanner sc = new Scanner(System.in);
-        // Write your solution here
-    }
-}`,
-  python: `import sys
-input = sys.stdin.readline
-
-def solve():
-    # Write your solution here
-    pass
-
-solve()`,
-  javascript: `const lines = require('fs').readFileSync('/dev/stdin','utf8').trim().split('\\n');
-// Write your solution here
-`,
+const DIFFICULTY_COLORS = {
+  Easy:   'text-emerald-400 bg-emerald-400/10',
+  Medium: 'text-amber-400  bg-amber-400/10',
+  Hard:   'text-rose-400   bg-rose-400/10',
 }
 
-const DIFF_STYLE = {
-  Easy:   'text-green-400 bg-green-400/10 border-green-400/20',
-  Medium: 'text-yellow-400 bg-yellow-400/10 border-yellow-400/20',
-  Hard:   'text-red-400 bg-red-400/10 border-red-400/20',
+// ─── Helpers ──────────────────────────────────────────────────────────────────
+
+const getCodeKey = (problemId, lang) => `nexqode_code_${problemId}_${lang}`
+const getNoteKey = (problemId)        => `nexqode_note_${problemId}`
+
+// ─── Sub-components ───────────────────────────────────────────────────────────
+
+function StatusBadge({ status }) {
+  const label = status || 'Pending'
+  const cls = VERDICT_STYLES[label] || 'text-slate-400 bg-slate-400/10 border-slate-400/30'
+  return (
+    <span className={`text-xs font-semibold px-2 py-0.5 rounded border ${cls}`}>
+      {label}
+    </span>
+  )
 }
 
-const VERDICT_COLOR = {
-  'Accepted':          'text-green-400 bg-green-400/10 border-green-400/30',
-  'Wrong Answer':      'text-red-400 bg-red-400/10 border-red-400/30',
-  'Compilation Error': 'text-orange-400 bg-orange-400/10 border-orange-400/30',
-  'Runtime Error':     'text-red-400 bg-red-400/10 border-red-400/30',
-  'Time Limit Exceeded': 'text-yellow-400 bg-yellow-400/10 border-yellow-400/30',
-  'Provider Error':    'text-nx-muted bg-gray-700/30 border-gray-600/30',
-  'Success':           'text-green-400 bg-green-400/10 border-green-400/30',
+function TestCaseRow({ tc, index, result }) {
+  const [open, setOpen] = useState(index === 0)
+  const passed = result ? result.passed : null
+  const actualOutput = result?.actual ?? result?.actualOutput
+
+  return (
+    <div className="border border-[#2a2d3a] rounded-lg overflow-hidden">
+      <button
+        onClick={() => setOpen(o => !o)}
+        className={`w-full flex items-center justify-between px-4 py-2.5 text-sm font-medium transition-colors
+          ${passed === true  ? 'bg-emerald-900/20 text-emerald-300' :
+            passed === false ? 'bg-rose-900/20    text-rose-300'    :
+                               'bg-[#1a1d2e]      text-slate-300'}`}
+      >
+        <span className="flex items-center gap-2">
+          {passed === true  && <CheckCircle2 size={14} className="text-emerald-400" />}
+          {passed === false && <XCircle      size={14} className="text-rose-400"    />}
+          Case {index + 1}
+          {result?.status && <StatusBadge status={result.status} />}
+        </span>
+        {open ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+      </button>
+
+      {open && (
+        <div className="px-4 py-3 space-y-2 bg-[#12141f] text-xs font-mono">
+          <div>
+            <span className="text-slate-500">Input:</span>
+            <pre className="mt-1 text-slate-300 whitespace-pre-wrap">{tc.input || '(empty)'}</pre>
+          </div>
+          <div>
+            <span className="text-slate-500">Expected:</span>
+            <pre className="mt-1 text-slate-300 whitespace-pre-wrap">{tc.expectedOutput}</pre>
+          </div>
+          {actualOutput != null && (
+            <div>
+              <span className="text-slate-500">Actual Output:</span>
+              <pre className={`mt-1 whitespace-pre-wrap ${result.passed ? 'text-emerald-300' : 'text-rose-300'}`}>
+                {actualOutput || '(no output)'}
+              </pre>
+            </div>
+          )}
+          {result?.stderr && (
+            <div>
+              <span className="text-rose-400">Error:</span>
+              <pre className="mt-1 text-rose-300 whitespace-pre-wrap">{result.stderr}</pre>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  )
 }
+
+// ─── Main Component ───────────────────────────────────────────────────────────
 
 export default function ProblemDetail() {
   const { id } = useParams()
   const navigate = useNavigate()
-  const { user, token } = useAuth()
+  const { setWorkspace, clearWorkspace } = useWorkspace()
+
+  // Problem data
+  const [problem,     setProblem]     = useState(null)
+  const [loading,     setLoading]     = useState(true)
+  const [error,       setError]       = useState(null)
+
+  // Editor
+  const { dark: appDark } = useTheme()
+  const [language,    setLanguage]    = useState(() => {
+    try { return localStorage.getItem('nexqode_last_lang') || 'javascript' } catch { return 'javascript' }
+  })
+  const [code,        setCode]        = useState(DEFAULT_CODE['javascript'])
+  const [fontSize,    setFontSize]    = useState(() => {
+    try { return Number(localStorage.getItem('nexqode_editor_font')) || 14 } catch { return 14 }
+  })
+  const [editorTheme, setEditorTheme] = useState(() => {
+    try { return localStorage.getItem('nexqode_editor_theme') || (appDark ? 'vs-dark' : 'light') } catch { return 'vs-dark' }
+  })
+  const [fullscreen,  setFullscreen]  = useState(false)
+  const [autoSaved,   setAutoSaved]   = useState(false)
+  const autoSaveTimer = useRef(null)
   const editorRef = useRef(null)
 
-  const [problem, setProblem] = useState(null)
-  const [lang, setLang] = useState(LANGUAGES[0])
-  const [code, setCode] = useState(STARTER_CODE.cpp)
+  // Resizable 3-panel workspace state
+  const [leftOpen,    setLeftOpen]    = useState(true)
+  const [aiOpen,      setAiOpen]      = useState(true)
+  const [leftWidth,   setLeftWidth]   = useState(390)
+  const [aiWidth,     setAiWidth]     = useState(340)
+  const [bottomHeight,setBottomHeight]= useState(224)
+  const [aiRequestedTool, setAiRequestedTool] = useState(null)
+  const [aiFeedback,  setAiFeedback]  = useState(null)
+  const [consoleLogs, setConsoleLogs] = useState([])
+  const [recentProblems, setRecentProblems] = useState(() => {
+    try { return JSON.parse(localStorage.getItem('nexqode_recent_problems') || '[]') } catch { return [] }
+  })
+  const [savedProblems, setSavedProblems] = useState([])
+  const containerRef = useRef(null)
+
+  const appendLog = useCallback((label, level = 'info') => {
+    setConsoleLogs((prev) => [
+      { id: Date.now() + Math.random(), time: new Date().toLocaleTimeString(), label, level },
+      ...prev.slice(0, 49),
+    ])
+  }, [])
+
+  // Left panel tabs
+  const [leftTab,     setLeftTab]     = useState('description')
+  const [noteText,    setNoteText]    = useState('')
+
+  // Bottom panel
+  const [bottomTab,   setBottomTab]   = useState('testcases')
+  const [bottomOpen,  setBottomOpen]  = useState(true)
+
+  // Run / Submit state
+  const [running,     setRunning]     = useState(false)
+  const [submitting,  setSubmitting]  = useState(false)
+  const [runResult,   setRunResult]   = useState(null)
+  const [submitResult,setSubmitResult]= useState(null)
   const [customInput, setCustomInput] = useState('')
-  const [showCustomInput, setShowCustomInput] = useState(false)
+  const submitInFlightRef = useRef(false)
 
-  // Run mode: stdout/stderr/status (not test-case judging)
-  const [runResult, setRunResult]   = useState(null)
-  // Submit mode: verdict + per-test results
-  const [submitResult, setSubmitResult] = useState(null)
-  const [activeResultTab, setActiveResultTab] = useState('output') // output | testcases
+  // Submissions history
+  const [submissions,     setSubmissions]     = useState([])
+  const [subsLoading,     setSubsLoading]     = useState(false)
+  const [subsRefreshKey,  setSubsRefreshKey]  = useState(0)
+  const [expandedSubId,   setExpandedSubId]   = useState(null)
 
-  const [loading, setLoading]   = useState(true)
-  const [running, setRunning]   = useState(false)
-  const [submitting, setSubmitting] = useState(false)
+  // AI Dry Run
+  const [dryRunLoading,   setDryRunLoading]   = useState(false)
+  const [dryRunResult,    setDryRunResult]    = useState(null)   // { steps[], finalOutput, summary }
+  const [dryRunError,     setDryRunError]     = useState(null)
+  const [dryRunStep,      setDryRunStep]      = useState(0)
+  const dryRunIntervalRef = useRef(null)
 
-  const [activeTab, setActiveTab] = useState('description')
-  const [bookmarked, setBookmarked] = useState(false)
-  const [note, setNote] = useState('')
-  const [noteSaved, setNoteSaved] = useState(false)
-  const [newBadges, setNewBadges] = useState([])
-  const [solved, setSolved] = useState(false)
+  // AI Review panel
+  const [reviewLoading,   setReviewLoading]   = useState(false)
+  const [reviewResult,    setReviewResult]    = useState(null)   // string
+  const [reviewError,     setReviewError]     = useState(null)
+  const [reviewOpen,      setReviewOpen]      = useState(false)
 
-  const authHeader = token ? { Authorization: `Bearer ${token}` } : {}
+  // ── Fetch problem ──────────────────────────────────────────────────────────
 
-  // Fetch problem
   useEffect(() => {
-    setLoading(true)
-    fetch(`${API}/problems`)
-      .then(r => r.json())
-      .then(data => {
-        const found = data.find(p => p._id === id)
-        setProblem(found)
-        if (found && user) {
-          axios.get(`${API}/user/bookmarks`, { headers: authHeader })
-            .then(r => setBookmarked(r.data.some(b => b._id === id || b === id)))
-            .catch(() => {})
-          axios.get(`${API}/user/note/${id}`, { headers: authHeader })
-            .then(r => setNote(r.data.note || ''))
-            .catch(() => {})
-        }
-      })
-      .catch(() => {})
-      .finally(() => setLoading(false))
-  }, [id, user])
+    const fetchProblem = async () => {
+      setLoading(true)
+      setError(null)
+      setRunResult(null)
+      setSubmitResult(null)
+      setSubmissions([])
+      try {
+        const res = await api.get(`/api/problems/${id}`)
+        setProblem(res.data)
+        // Seed custom input from first sample test case
+        const firstInput = res.data.testCases?.find(tc => !tc.isHidden)?.input || ''
+        setCustomInput(firstInput)
+        // Track recent problems locally
+        try {
+          localStorage.setItem('nexqode_last_problem', String(res.data.slug || res.data._id || id))
+          const prev = JSON.parse(localStorage.getItem('nexqode_recent_problems') || '[]')
+          const next = [
+            { id: res.data._id || id, slug: res.data.slug || '', title: res.data.title, difficulty: res.data.difficulty },
+            ...prev.filter((p) => String(p.id) !== String(res.data._id || id)),
+          ].slice(0, 8)
+          localStorage.setItem('nexqode_recent_problems', JSON.stringify(next))
+          setRecentProblems(next)
+        } catch {}
+      } catch (err) {
+        setError(err.response?.data?.message || 'Problem not found')
+      } finally {
+        setLoading(false)
+      }
+    }
+    fetchProblem()
+  }, [id])
 
-  const toggleBookmark = async () => {
-    if (!user) { navigate('/login'); return }
-    const res = await axios.post(`${API}/user/bookmark/${id}`, {}, { headers: authHeader })
-    setBookmarked(res.data.bookmarks.some(b => b.toString() === id))
-    if (res.data.newBadges?.length) setNewBadges(res.data.newBadges)
+  // ── Publish live problem, language, code, and execution state to AIChatbot ─
+
+  useEffect(() => {
+    if (!problem) return
+    setWorkspace({
+      problemId: id,
+      problemTitle: problem.title || '',
+      problemDescription: problem.description?.slice(0, 800) || '',
+      language,
+      code,
+      lastVerdict: submitResult?.status || runResult?.data?.status || '',
+      lastError: submitResult?.stderr || submitResult?.error || runResult?.data?.stderr || runResult?.message || '',
+      lastOutput: runResult?.data?.output || runResult?.data?.stdout || '',
+    })
+  }, [id, problem, language, code, submitResult, runResult, setWorkspace])
+
+  useEffect(() => () => clearWorkspace(), [clearWorkspace])
+
+  // ── Restore code / notes from localStorage (prefer problem starterCode) ──
+
+  const getStarterTemplate = useCallback(
+    (lang, prob = problem) => {
+      const probStarter = prob?.starterCode?.[lang]
+      if (typeof probStarter === 'string' && probStarter.trim()) {
+        return probStarter
+      }
+      return DEFAULT_CODE[lang] || ''
+    },
+    [problem]
+  )
+
+  useEffect(() => {
+    const saved = localStorage.getItem(getCodeKey(id, language))
+    if (saved) {
+      setCode(saved)
+    } else {
+      setCode(getStarterTemplate(language, problem))
+    }
+    setNoteText(localStorage.getItem(getNoteKey(id)) || '')
+  }, [id, language, problem, getStarterTemplate])
+
+  // ── Auto-save code (1-second debounce) ────────────────────────────────────
+
+  const handleCodeChange = useCallback((val) => {
+    setCode(val || '')
+    clearTimeout(autoSaveTimer.current)
+    autoSaveTimer.current = setTimeout(() => {
+      localStorage.setItem(getCodeKey(id, language), val || '')
+      setAutoSaved(true)
+      setTimeout(() => setAutoSaved(false), 2000)
+    }, 1000)
+  }, [id, language])
+
+  const handleLanguageChange = (lang) => {
+    // Save current code before switching
+    localStorage.setItem(getCodeKey(id, language), code)
+    setLanguage(lang)
   }
 
-  const saveNote = async () => {
-    if (!user) { navigate('/login'); return }
-    await axios.post(`${API}/user/note/${id}`, { note }, { headers: authHeader })
-    setNoteSaved(true)
-    setTimeout(() => setNoteSaved(false), 2000)
+  // Persist editor preferences & fetch bookmarks when Saved tab opens
+  useEffect(() => {
+    try { localStorage.setItem('nexqode_last_lang', language) } catch {}
+  }, [language])
+  useEffect(() => {
+    try { localStorage.setItem('nexqode_editor_font', String(fontSize)) } catch {}
+  }, [fontSize])
+  useEffect(() => {
+    try { localStorage.setItem('nexqode_editor_theme', editorTheme) } catch {}
+  }, [editorTheme])
+  useEffect(() => {
+    if (leftTab !== 'saved' || !getAccessToken()) return
+    api.get('/user/bookmarks').then((r) => setSavedProblems(Array.isArray(r.data) ? r.data : [])).catch(() => {})
+  }, [leftTab])
+
+  // Pointer resize helpers
+  const startHorizontalResize = (side) => (e) => {
+    e.preventDefault()
+    const startX = e.clientX
+    const startW = side === 'left' ? leftWidth : aiWidth
+    const onMove = (ev) => {
+      const dx = ev.clientX - startX
+      if (side === 'left') setLeftWidth(Math.max(260, Math.min(580, startW + dx)))
+      else setAiWidth(Math.max(280, Math.min(500, startW - dx)))
+    }
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onUp)
+    }
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', onUp)
   }
 
-  const switchLang = (l) => {
-    setLang(l)
-    setCode(STARTER_CODE[l.value])
-    setRunResult(null)
-    setSubmitResult(null)
+  const startBottomResize = (e) => {
+    e.preventDefault()
+    const startY = e.clientY
+    const startH = bottomHeight
+    const onMove = (ev) => {
+      const dy = startY - ev.clientY
+      setBottomHeight(Math.max(120, Math.min(460, startH + dy)))
+    }
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onUp)
+    }
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', onUp)
   }
 
-  // Run Code — real Wandbox execution via backend
+  const handleCopyCode = async () => {
+    try {
+      await navigator.clipboard.writeText(code)
+      toast.success('Code copied to clipboard')
+      appendLog('Copied code to clipboard')
+    } catch {
+      toast.error('Clipboard access denied')
+    }
+  }
+
+  const handleSaveDraft = () => {
+    try {
+      localStorage.setItem(getCodeKey(id, language), code || '')
+      setAutoSaved(true)
+      appendLog(`Saved ${getLanguageLabel(language)} draft locally`)
+      toast.success('Draft saved')
+      setTimeout(() => setAutoSaved(false), 2000)
+    } catch {
+      toast.error('Could not save draft')
+    }
+  }
+
+  const handleFormatCode = () => {
+    const action = editorRef.current?.getAction?.('editor.action.formatDocument')
+    if (action) {
+      action.run()
+      appendLog('Formatted document')
+    } else {
+      toast('Formatting not available for this language')
+    }
+  }
+
+  // ── Reset / language switch ───────────────────────────────────────────────
+  const handleResetCode = () => {
+    if (!window.confirm('Reset code to default? This cannot be undone.')) return
+    const def = getStarterTemplate(language, problem)
+    setCode(def)
+    localStorage.removeItem(getCodeKey(id, language))
+    toast.success('Code reset to default')
+  }
+
+  // ── Fetch submissions (lazy when tab opens, refreshed after submit) ───────
+
+  useEffect(() => {
+    if (leftTab !== 'submissions') return
+    const fetchSubs = async () => {
+      setSubsLoading(true)
+      try {
+        const res = await api.get(`/api/submissions/problem/${id}`)
+        setSubmissions(Array.isArray(res.data) ? res.data : [])
+      } catch {
+        setSubmissions([])
+      } finally {
+        setSubsLoading(false)
+      }
+    }
+    fetchSubs()
+  }, [leftTab, id, subsRefreshKey])
+
+  // ── Save note ─────────────────────────────────────────────────────────────
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      localStorage.setItem(getNoteKey(id), noteText)
+    }, 800)
+    return () => clearTimeout(timer)
+  }, [noteText, id])
+
+  // ── Run code (visible sample tests or custom input — never marks solved) ──
+
   const handleRun = async () => {
-    if (!user) { navigate('/login'); return }
+    if (!code.trim()) return toast.error('Write some code first!')
+    if (running || submitting) return
+
+    const useSampleMode = bottomTab === 'testcases' && visibleTestCases.length > 0
     setRunning(true)
     setRunResult(null)
-    setSubmitResult(null)
+    setBottomTab('output')
+    setBottomOpen(true)
+
     try {
-      const res = await axios.post(`${API}/api/execute`,
-        { code, language: lang.value, stdin: customInput },
-        { headers: authHeader }
-      )
-      setRunResult(res.data)
-      setActiveResultTab('output')
+      const payload = useSampleMode
+        ? { code, language, mode: 'sample', problemId: id }
+        : { code, language, mode: 'custom', stdin: customInput }
+      const res = await api.post('/execute/run', payload)
+      setRunResult({ type: useSampleMode ? 'sample' : 'custom', data: res.data })
     } catch (err) {
-      setRunResult({ status: 'Error', stderr: err.response?.data?.error || 'Execution failed. Check if the backend is running.' })
+      const data = err.response?.data
+      setRunResult({
+        type: 'error',
+        status: data?.status || 'Internal Judge Error',
+        message: data?.error || data?.message || 'Execution failed',
+      })
+      toast.error(data?.error || 'Execution failed')
     } finally {
       setRunning(false)
     }
   }
 
-  // Submit Code — run against test cases
-  const handleSubmit = async () => {
-    if (!user) { navigate('/login'); return }
-    setSubmitting(true)
-    setRunResult(null)
-    setSubmitResult(null)
-    try {
-      const res = await axios.post(`${API}/api/submit`,
-        { code, language: lang.value, problemId: id },
-        { headers: authHeader }
-      )
-      setSubmitResult(res.data)
-      setActiveResultTab('testcases')
+  // ── Submit code (full server-side judging: public + hidden tests) ─────────
 
-      if (res.data.verdict === 'Accepted') {
-        // Mark problem solved
-        try {
-          const solveRes = await axios.post(`${API}/user/solve/${id}`, {}, { headers: authHeader })
-          setSolved(true)
-          if (solveRes.data.newBadges?.length) setNewBadges(solveRes.data.newBadges)
-        } catch {}
-        // Fire-and-forget: add to spaced repetition revision queue
-        axios.post(`${API}/api/revision/add/${id}`, {}, { headers: authHeader }).catch(() => {})
+  const handleSubmit = async () => {
+    if (submitInFlightRef.current || submitting || running) return
+    if (!code.trim()) return toast.error('Write some code first!')
+    const token = getAccessToken()
+    if (!token) return toast.error('Please log in to submit')
+
+    submitInFlightRef.current = true
+    setSubmitting(true)
+    setSubmitResult(null)
+    setBottomTab('output')
+    setBottomOpen(true)
+
+    const toastId = toast.loading('Judging your solution against all test cases…')
+
+    try {
+      const res = await api.post('/execute/submit', { code, language, problemId: id })
+      const data = res.data
+      setSubmitResult(data)
+      setSubsRefreshKey(k => k + 1)
+      setBottomTab('submission')
+      appendLog(`Submit verdict: ${data.status} (${data.testsPassed ?? 0}/${data.totalTests ?? 0})`, data.status === 'Accepted' ? 'success' : 'error')
+
+      if (data.status === 'Accepted') {
+        toast.success(`Accepted! ${data.testsPassed}/${data.totalTests} tests passed`, { id: toastId, duration: 5000 })
+        if (data.newBadges?.length) notifyUnlockedBadges(data.newBadges)
+      } else if (isInfrastructureVerdict(data.status)) {
+        toast.error(data.status, { id: toastId, duration: 5000 })
+      } else {
+        toast.error(`${data.status}`, { id: toastId, duration: 5000 })
       }
     } catch (err) {
-      setSubmitResult({ verdict: 'Error', error: err.response?.data?.error || 'Submission failed.' })
+      const data = err.response?.data
+      if (data && (data.status === 'Judging Unavailable' || data.status === 'Internal Judge Error')) {
+        setSubmitResult(data)
+        toast.error(data.status, { id: toastId, duration: 5000 })
+      } else {
+        const msg = data?.error || data?.message || 'Submission failed'
+        setSubmitResult({ status: 'Internal Judge Error', error: msg })
+        toast.error(msg, { id: toastId })
+      }
     } finally {
+      submitInFlightRef.current = false
       setSubmitting(false)
     }
   }
 
-  if (loading) return (
-    <div className="pt-14 min-h-screen flex items-center justify-center bg-[#0d1117]">
-      <div className="text-nx-muted animate-pulse text-sm">Loading problem...</div>
-    </div>
-  )
-  if (!problem) return (
-    <div className="pt-14 min-h-screen flex items-center justify-center bg-[#0d1117]">
-      <p className="text-nx-muted">Problem not found. <span onClick={() => navigate('/problems')} className="text-cyan-400 cursor-pointer">Go back</span></p>
-    </div>
-  )
+  // ── AI Dry Run ────────────────────────────────────────────────────────────
 
-  const verdict = submitResult?.verdict
-  const verdictStyle = VERDICT_COLOR[verdict] || 'text-nx-muted bg-gray-800 border-nx-border'
+  const handleDryRun = async () => {
+    if (!code.trim()) return toast.error('Write some code first!')
+    // Clear previous state
+    setDryRunResult(null)
+    setDryRunError(null)
+    setDryRunStep(0)
+    clearInterval(dryRunIntervalRef.current)
+    setDryRunLoading(true)
+    setBottomTab('dryrun')
+    setBottomOpen(true)
+
+    try {
+      const res = await api.post('/ai/dryrun', {
+        code,
+        language: getLanguageLabel(language),
+        input: customInput || '',
+        problemTitle: problem?.title || '',
+      })
+      if (res.data?.unavailable) {
+        setDryRunError(res.data.error || 'AI could not trace this code.')
+      } else {
+        setDryRunResult(res.data)
+        setDryRunStep(0)
+      }
+    } catch (err) {
+      setDryRunError(err.response?.data?.error || 'Dry run failed. Try again.')
+    } finally {
+      setDryRunLoading(false)
+    }
+  }
+
+  const dryRunPlayPause = useRef(false)
+  const handleDryRunPlay = () => {
+    if (!dryRunResult) return
+    dryRunPlayPause.current = true
+    dryRunIntervalRef.current = setInterval(() => {
+      setDryRunStep(prev => {
+        if (prev >= dryRunResult.steps.length - 1) {
+          clearInterval(dryRunIntervalRef.current)
+          dryRunPlayPause.current = false
+          return prev
+        }
+        return prev + 1
+      })
+    }, 900)
+  }
+
+  const handleDryRunPause = () => {
+    clearInterval(dryRunIntervalRef.current)
+    dryRunPlayPause.current = false
+  }
+
+  const handleDryRunReset = () => {
+    clearInterval(dryRunIntervalRef.current)
+    dryRunPlayPause.current = false
+    setDryRunStep(0)
+  }
+
+  // Cleanup interval on unmount
+  useEffect(() => () => clearInterval(dryRunIntervalRef.current), [])
+
+  // Keyboard shortcuts: Ctrl/Cmd+Enter = Run, Ctrl/Cmd+Shift+Enter = Submit
+  const runRef = useRef(null)
+  const submitRef = useRef(null)
+  runRef.current = handleRun
+  submitRef.current = handleSubmit
+  useEffect(() => {
+    const onKey = (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+        e.preventDefault()
+        if (e.shiftKey) submitRef.current?.()
+        else runRef.current?.()
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
+  // ── AI Review ─────────────────────────────────────────────────────────────
+
+  const handleReview = async () => {
+    if (!code.trim()) return toast.error('Write some code first!')
+    setReviewResult(null)
+    setReviewError(null)
+    setReviewLoading(true)
+    setReviewOpen(true)
+
+    try {
+      const res = await api.post('/ai/chat', {
+        message: 'Review my code for correctness, edge cases, and time/space complexity.',
+        mode: 'review',
+        userCode: code.slice(0, 3000),
+        problemTitle: problem?.title || '',
+        problemDescription: problem?.description?.slice(0, 300) || '',
+        language: getLanguageLabel(language),
+      })
+      setReviewResult(res.data?.reply || 'No feedback returned.')
+    } catch (err) {
+      setReviewError(err.response?.data?.reply || err.response?.data?.error || 'Review failed. Try again.')
+    } finally {
+      setReviewLoading(false)
+    }
+  }
+
+  // ── Visible test cases ────────────────────────────────────────────────────
+
+  const visibleTestCases = problem?.testCases?.filter(tc => !tc.isHidden) || []
+  const publicResultsForCases =
+    (runResult?.type === 'sample' ? runResult.data?.results : null) ||
+    submitResult?.results?.filter(r => !r.isHidden) ||
+    []
+
+  // ─────────────────────────────────────────────────────────────────────────
+  // Render helpers
+  // ─────────────────────────────────────────────────────────────────────────
+
+  const leftTabs = [
+    { key: 'description', icon: BookOpen,      label: 'Description'  },
+    { key: 'hints',       icon: Lightbulb,     label: 'Hints'        },
+    { key: 'editorial',   icon: Code2,         label: 'Editorial'    },
+    { key: 'notes',       icon: StickyNote,    label: 'Notes'        },
+    { key: 'submissions', icon: History,       label: 'Submissions'  },
+    { key: 'saved',       icon: Bookmark,      label: 'Workspace'    },
+    { key: 'discussion',  icon: MessageSquare, label: 'Discussion'   },
+  ]
+
+  const bottomTabs = [
+    { key: 'testcases',   icon: FlaskConical, label: 'Test Cases'        },
+    { key: 'custominput', icon: Terminal,     label: 'Custom Input'      },
+    { key: 'output',      icon: Terminal,     label: 'Output'            },
+    { key: 'submission',  icon: CheckCircle2, label: 'Submission Result' },
+    { key: 'console',     icon: Code2,        label: 'Console'           },
+    { key: 'dryrun',      icon: Footprints,   label: 'Dry Run'           },
+    { key: 'aifeedback',  icon: Sparkles,     label: 'AI Feedback'       },
+  ]
+
+  // ─────────────────────────────────────────────────────────────────────────
+  // Loading / Error states
+  // ─────────────────────────────────────────────────────────────────────────
+
+  if (loading) {
+    return (
+      <div className="pt-16 min-h-screen bg-[#0B1017] flex items-center justify-center">
+        <Loader2 className="animate-spin text-[#22D3EE]" size={40} />
+      </div>
+    )
+  }
+
+  if (error || !problem) {
+    return (
+      <div className="pt-16 min-h-screen bg-[#0B1017] flex flex-col items-center justify-center gap-4 text-slate-400">
+        <XCircle size={48} className="text-rose-500" />
+        <p className="text-lg">{error || 'Problem not found'}</p>
+        <button
+          onClick={() => navigate('/problems')}
+          className="px-4 py-2 rounded-lg bg-[#22D3EE] text-[#0B1017] font-bold hover:bg-[#38BDF8] transition-colors"
+        >
+          Back to Problems
+        </button>
+      </div>
+    )
+  }
+
+  // ─────────────────────────────────────────────────────────────────────────
+  // Main layout
+  // ─────────────────────────────────────────────────────────────────────────
+
+  const monacoLang = getMonacoLang(language)
 
   return (
-    <div className="pt-14 h-screen flex overflow-hidden bg-[#0d1117]">
+    <div className={`bg-[#0B1017] text-[#F8FAFC] flex flex-col ${fullscreen ? 'fixed inset-0 z-50' : 'pt-16 h-screen'}`}>
 
-      {/* ── Left Panel ── */}
-      <div className="w-2/5 border-r border-nx-border flex flex-col overflow-hidden min-w-[320px]">
-        {/* Tabs */}
-        <div className="flex border-b border-nx-border bg-[#161b22] overflow-x-auto">
-          {['description', 'approach', 'complexity', 'notes', 'discussion'].map(tab => (
-            <button key={tab} onClick={() => setActiveTab(tab)}
-              className={`px-3 py-3 text-xs font-semibold whitespace-nowrap transition ${
-                activeTab === tab ? 'text-cyan-400 border-b-2 border-cyan-400' : 'text-nx-muted hover:text-nx-text'
-              }`}>
-              {tab === 'complexity' ? '⏱ Complexity'
-               : tab === 'approach' ? '💡 Approach'
-               : tab === 'notes' ? '📝 Notes'
-               : tab === 'discussion' ? '💬 Discussion'
-               : '📄 Description'}
-            </button>
-          ))}
-          <button onClick={toggleBookmark}
-            className={`ml-auto px-4 py-3 text-lg transition ${bookmarked ? 'text-yellow-400' : 'text-gray-600 hover:text-yellow-400'}`}>
-            🔖
+      {/* ── Top Bar ─────────────────────────────────────────────────────── */}
+      <header className="flex items-center justify-between gap-2 px-3 sm:px-4 py-2 bg-[#151D28] border-b border-[#253244] shrink-0 overflow-x-auto">
+        <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
+          <button
+            onClick={() => navigate('/problems')}
+            aria-label="Back to Problems"
+            className="p-1.5 rounded-[8px] text-slate-400 hover:text-white hover:bg-[#1B2633] transition-colors shrink-0"
+          >
+            <ChevronLeft size={18} />
           </button>
+          <button
+            type="button"
+            onClick={() => setLeftOpen((o) => !o)}
+            aria-label={leftOpen ? 'Collapse problem panel' : 'Expand problem panel'}
+            title={leftOpen ? 'Collapse problem panel' : 'Expand problem panel'}
+            className="hidden lg:inline-flex p-1.5 rounded-[8px] text-slate-400 hover:text-white hover:bg-[#1B2633] transition-colors shrink-0"
+          >
+            {leftOpen ? <PanelLeftClose size={16} /> : <PanelLeftOpen size={16} />}
+          </button>
+          {problem.canonicalProblemId && (
+            <span className="hidden sm:inline font-mono text-[11px] px-1.5 py-0.5 rounded bg-[#0B1017] border border-[#253244] text-[#94A3B8] shrink-0">
+              {problem.canonicalProblemId}
+            </span>
+          )}
+          <span className="font-semibold text-sm truncate max-w-[200px] sm:max-w-xs">{problem.title}</span>
+          <span className={`text-[11px] font-semibold px-2 py-0.5 rounded shrink-0 ${DIFFICULTY_COLORS[problem.difficulty] || 'text-slate-400'}`}>
+            {problem.difficulty}
+          </span>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-5">
-          {activeTab === 'description' && (
-            <div>
-              <div className="flex items-center gap-3 mb-4">
-                <h1 className="text-lg font-bold text-nx-text">{problem.title}</h1>
-                <span className={`text-xs font-semibold px-2 py-0.5 rounded border ${DIFF_STYLE[problem.difficulty]}`}>
-                  {problem.difficulty}
-                </span>
-              </div>
-              <div className="flex gap-2 mb-4 flex-wrap">
-                {problem.tags?.map(t => (
-                  <span key={t} className="text-xs bg-[#0d1117] text-nx-muted px-2 py-0.5 rounded-full border border-nx-border">{t}</span>
-                ))}
-              </div>
-              <p className="text-gray-300 text-sm leading-relaxed whitespace-pre-line mb-6">{problem.description}</p>
-
-              {/* Sample test cases */}
-              {problem.sampleTestCases?.length > 0 && (
-                <div className="mt-4">
-                  <p className="text-nx-muted text-xs font-semibold uppercase tracking-wider mb-3">Sample Test Cases</p>
-                  {problem.sampleTestCases.map((tc, i) => (
-                    <div key={i} className="mb-3 bg-[#0d1117] border border-nx-border rounded-xl p-4">
-                      <p className="text-xs text-nx-muted font-semibold mb-1">Example {i + 1}</p>
-                      <p className="text-xs text-nx-muted mb-1"><span className="text-cyan-400">Input:</span> <code className="font-mono">{tc.input}</code></p>
-                      <p className="text-xs text-nx-muted mb-1"><span className="text-green-400">Output:</span> <code className="font-mono">{tc.expectedOutput}</code></p>
-                      {tc.explanation && <p className="text-xs text-nx-muted mt-1">💬 {tc.explanation}</p>}
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              {problem.hint && (
-                <div className="mt-4 p-4 bg-yellow-400/5 border border-yellow-400/20 rounded-xl">
-                  <p className="text-yellow-400 text-xs font-semibold mb-1">💡 Hint</p>
-                  <p className="text-gray-300 text-sm">{problem.hint}</p>
-                </div>
-              )}
-            </div>
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={handleSaveDraft}
+            title="Save Draft locally"
+            className="hidden md:flex items-center gap-1.5 px-2.5 py-1.5 rounded-[10px] border border-[#253244] bg-[#0B1017] hover:border-[#35475F] text-xs font-medium text-[#94A3B8] hover:text-[#E2E8F0] transition-colors"
+          >
+            <Save size={13} />
+            <span>Save Draft</span>
+          </button>
+          <button
+            onClick={handleRun}
+            disabled={running || submitting}
+            title="Run visible sample tests or custom input (Ctrl/⌘ + Enter)"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-[10px] bg-[#1B2633] border border-[#253244] hover:border-[#35475F] text-xs sm:text-sm font-medium transition-colors disabled:opacity-50"
+          >
+            {running ? <Loader2 size={14} className="animate-spin" /> : <Play size={14} />}
+            <span>{running ? 'Running…' : 'Run Code'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setAiOpen(true)
+              setAiRequestedTool('analyze')
+            }}
+            disabled={running || submitting}
+            title="Analyze Code with NexQode AI Intelligence"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-[10px] bg-[#8B7CFF]/15 border border-[#8B7CFF]/45 hover:bg-[#8B7CFF]/25 text-[#E2E8F0] text-xs sm:text-sm font-medium transition-colors disabled:opacity-50"
+          >
+            <Sparkles size={14} className="text-[#8B7CFF]" />
+            <span className="hidden sm:inline">Analyze Code</span>
+          </button>
+          <button
+            onClick={handleSubmit}
+            disabled={running || submitting}
+            title="Judge solution against all public and hidden test cases (Ctrl/⌘ + Shift + Enter)"
+            className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-[10px] bg-[#22D3EE] hover:bg-[#38BDF8] text-[#0B1017] text-xs sm:text-sm font-bold transition-colors disabled:opacity-50"
+          >
+            {submitting ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />}
+            <span>{submitting ? 'Judging…' : 'Submit'}</span>
+          </button>
+          {!aiOpen && (
+            <button
+              type="button"
+              onClick={() => setAiOpen(true)}
+              aria-label="Open NexQode AI Intelligence panel"
+              title="Open AI Intelligence panel"
+              className="hidden xl:inline-flex p-1.5 rounded-[8px] border border-[#253244] bg-[#0B1017] text-[#8B7CFF] hover:border-[#8B7CFF]/50"
+            >
+              <PanelRightOpen size={16} />
+            </button>
           )}
-
-          {activeTab === 'approach' && (
-            <div>
-              <h2 className="text-white font-bold mb-4">💡 How to Approach</h2>
-              <div className="bg-[#0d1117] border border-nx-border rounded-xl p-4 mb-4">
-                <p className="text-gray-300 text-sm leading-relaxed whitespace-pre-line">{problem.approach || 'No approach available yet.'}</p>
-              </div>
-              {problem.hint && (
-                <div className="mt-4 p-4 bg-cyan-400/5 border border-cyan-400/20 rounded-xl">
-                  <p className="text-cyan-400 text-xs font-semibold mb-2">🧠 Key Concept</p>
-                  <p className="text-gray-300 text-sm">{problem.hint}</p>
-                </div>
-              )}
-            </div>
-          )}
-
-          {activeTab === 'complexity' && (
-            <div>
-              <h2 className="text-white font-bold mb-4">⏱ Time & Space Complexity</h2>
-              <div className="bg-[#161b22] border border-nx-border rounded-xl p-5 mb-4">
-                <p className="text-nx-muted text-xs">Time Complexity</p>
-                <p className="text-cyan-400 font-bold text-xl font-mono">{problem.timeComplexity}</p>
-              </div>
-              <div className="bg-[#161b22] border border-nx-border rounded-xl p-5">
-                <p className="text-nx-muted text-xs">Space Complexity</p>
-                <p className="text-purple-400 font-bold text-xl font-mono">{problem.spaceComplexity}</p>
-              </div>
-            </div>
-          )}
-
-          {activeTab === 'notes' && (
-            <div>
-              <h2 className="text-white font-bold mb-3">📝 My Notes</h2>
-              {!user && <p className="text-yellow-400 text-xs mb-3">⚠️ Login to save notes</p>}
-              <textarea value={note} onChange={e => setNote(e.target.value)}
-                placeholder="Write your notes here..."
-                className="w-full h-48 bg-[#0d1117] border border-nx-border rounded-xl p-4 text-sm text-nx-text placeholder-gray-600 focus:outline-none focus:border-cyan-400 resize-none" />
-              <button onClick={saveNote} disabled={!user}
-                className={`mt-3 w-full py-2 rounded-xl text-sm font-semibold transition ${
-                  noteSaved ? 'bg-green-400 text-black' : 'bg-cyan-400 text-black hover:bg-cyan-300 disabled:opacity-40'
-                }`}>
-                {noteSaved ? '✅ Saved!' : '💾 Save Note'}
-              </button>
-            </div>
-          )}
-
-          {activeTab === 'discussion' && <Discussion problemId={id} />}
         </div>
-      </div>
+      </header>
 
-      {/* ── Right Panel ── */}
-      <div className="flex-1 flex flex-col bg-[#0d1117] min-w-0">
+      {/* ── Main 3-column resizable IDE split ───────────────────────────── */}
+      <div ref={containerRef} className="flex flex-1 overflow-hidden">
 
-        {/* Toolbar */}
-        <div className="flex items-center justify-between px-4 py-2 border-b border-nx-border bg-[#161b22] flex-shrink-0">
-          {/* Language selector */}
-          <div className="flex gap-1">
-            {LANGUAGES.map(l => (
-              <button key={l.value} onClick={() => switchLang(l)}
-                className={`px-3 py-1 rounded text-xs font-medium transition ${
-                  lang.value === l.value ? 'bg-cyan-400 text-black' : 'text-nx-muted hover:text-nx-text'
-                }`}>
-                {l.label}
+        {/* LEFT — Problem & Workspace Navigation */}
+        {leftOpen && (
+        <>
+        <aside
+          style={{ width: `${leftWidth}px` }}
+          className="hidden lg:flex flex-col shrink-0 border-r border-[#253244] bg-[#0E141D] overflow-hidden"
+        >
+
+          {/* Tab bar */}
+          <div className="flex border-b border-[#2a2d3a] bg-[#12141f] overflow-x-auto shrink-0">
+            {leftTabs.map(({ key, icon: Icon, label }) => (
+              <button
+                key={key}
+                onClick={() => setLeftTab(key)}
+                className={`flex items-center gap-1.5 px-3 py-2.5 text-xs font-medium whitespace-nowrap border-b-2 transition-colors
+                  ${leftTab === key
+                    ? 'border-blue-500 text-blue-400'
+                    : 'border-transparent text-slate-500 hover:text-slate-300'}`}
+              >
+                <Icon size={13} />
+                {label}
               </button>
             ))}
           </div>
 
-          {/* Action buttons */}
-          <div className="flex gap-2 items-center">
-            <button onClick={() => setShowCustomInput(v => !v)}
-              className="text-xs text-nx-muted hover:text-nx-text px-3 py-1.5 border border-nx-border rounded-lg transition">
-              {showCustomInput ? '▼ Input' : '▶ Input'}
-            </button>
-            <button onClick={handleRun} disabled={running || submitting}
-              className="px-4 py-1.5 text-xs font-semibold border border-gray-600 text-nx-text rounded-lg hover:border-gray-400 transition disabled:opacity-50">
-              {running ? '⏳ Running...' : '▶ Run'}
-            </button>
-            <button onClick={handleSubmit} disabled={running || submitting}
-              className={`px-4 py-1.5 text-xs font-semibold rounded-lg transition disabled:opacity-50 ${
-                solved
-                  ? 'bg-green-400 text-black'
-                  : 'bg-cyan-400 text-black hover:bg-cyan-300'
-              }`}>
-              {submitting ? '⏳ Judging...' : solved ? '✅ Solved!' : 'Submit'}
-            </button>
-          </div>
-        </div>
+          {/* Tab content */}
+          <div className="flex-1 overflow-y-auto p-4 text-sm leading-relaxed">
 
-        {/* Custom stdin input (collapsible) */}
-        {showCustomInput && (
-          <div className="border-b border-nx-border bg-[#0d1117] px-4 py-2 flex-shrink-0">
-            <p className="text-xs text-nx-muted mb-1">Custom stdin (passed to your program)</p>
-            <textarea
-              value={customInput}
-              onChange={e => setCustomInput(e.target.value)}
-              placeholder="Enter input here..."
-              rows={3}
-              className="w-full bg-[#161b22] border border-nx-border rounded-lg p-2 text-xs text-white font-mono focus:outline-none focus:border-cyan-400 resize-none"
+            {/* ── Description ── */}
+            {leftTab === 'description' && (
+              <div className="space-y-5">
+                <div>
+                  <h1 className="text-lg font-bold text-white mb-2">{problem.title}</h1>
+                  <div className="flex flex-wrap gap-2 mb-4">
+                    <span className={`text-xs font-semibold px-2 py-0.5 rounded ${DIFFICULTY_COLORS[problem.difficulty]}`}>
+                      {problem.difficulty}
+                    </span>
+                    {problem.tags?.map(tag => (
+                      <span key={tag} className="text-xs px-2 py-0.5 rounded bg-slate-700/60 text-slate-400">{tag}</span>
+                    ))}
+                  </div>
+                  <p className="text-slate-300 whitespace-pre-wrap">{problem.description}</p>
+                </div>
+
+                {(problem.inputFormat || problem.outputFormat) && (
+                  <div className="space-y-2 rounded-lg bg-[#1a1d2e] border border-[#2a2d3a] p-3 text-xs">
+                    {problem.inputFormat && (
+                      <div>
+                        <span className="font-semibold text-slate-300">Input Format: </span>
+                        <span className="text-slate-400">{problem.inputFormat}</span>
+                      </div>
+                    )}
+                    {problem.outputFormat && (
+                      <div>
+                        <span className="font-semibold text-slate-300">Output Format: </span>
+                        <span className="text-slate-400">{problem.outputFormat}</span>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {problem.companies?.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5 items-center">
+                    <span className="text-xs text-slate-500 mr-1">Companies:</span>
+                    {problem.companies.map(c => (
+                      <span key={c} className="text-[11px] px-2 py-0.5 rounded bg-cyan-500/10 text-cyan-300 border border-cyan-500/20">{c}</span>
+                    ))}
+                  </div>
+                )}
+
+                {problem.examples?.length > 0 && (
+                  <div className="space-y-3">
+                    <h3 className="font-semibold text-white">Examples</h3>
+                    {problem.examples.map((ex, i) => (
+                      <div key={i} className="rounded-lg bg-[#1a1d2e] p-4 font-mono text-xs space-y-2">
+                        <div><span className="text-slate-500">Input:  </span><span className="text-slate-200">{ex.input}</span></div>
+                        <div><span className="text-slate-500">Output: </span><span className="text-slate-200">{ex.output}</span></div>
+                        {ex.explanation && (
+                          <div><span className="text-slate-500">Explain: </span><span className="text-slate-400">{ex.explanation}</span></div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {problem.constraints?.length > 0 && (
+                  <div>
+                    <h3 className="font-semibold text-white mb-2">Constraints</h3>
+                    <ul className="list-disc list-inside space-y-1 text-slate-400 font-mono text-xs">
+                      {problem.constraints.map((c, i) => <li key={i}>{c}</li>)}
+                    </ul>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* ── Hints ── */}
+            {leftTab === 'hints' && (
+              <div className="space-y-3">
+                <p className="text-slate-500 text-xs">Hints are revealed one at a time to guide you without spoiling the solution.</p>
+                {problem.hints?.length > 0
+                  ? problem.hints.map((hint, i) => (
+                    <details
+                      key={i}
+                      onToggle={(e) => {
+                        if (e.currentTarget.open && getAccessToken()) {
+                          api.post('/user/achievements/hint', { problemId: id }).catch(() => {})
+                        }
+                      }}
+                      className="rounded-lg border border-[#263342] overflow-hidden"
+                    >
+                      <summary className="px-4 py-2.5 cursor-pointer text-amber-400 font-medium text-sm bg-[#111923] flex items-center gap-2">
+                        <Lightbulb size={14} aria-hidden="true" />
+                        <span>Hint {i + 1}</span>
+                      </summary>
+                      <p className="px-4 py-3 text-slate-300 text-sm">{hint}</p>
+                    </details>
+                  ))
+                  : problem.hint
+                  ? (
+                    <details open className="rounded-lg border border-[#263342] overflow-hidden">
+                      <summary className="px-4 py-2.5 cursor-pointer text-amber-400 font-medium text-sm bg-[#111923] flex items-center gap-2">
+                        <Lightbulb size={14} aria-hidden="true" />
+                        <span>Hint 1</span>
+                      </summary>
+                      <p className="px-4 py-3 text-slate-300 text-sm">{problem.hint}</p>
+                    </details>
+                  )
+                  : <p className="text-slate-500">No hints available for this problem.</p>
+                }
+              </div>
+            )}
+
+            {/* ── Editorial ── */}
+            {leftTab === 'editorial' && (
+              <div>
+                {problem.editorial
+                  ? <div className="text-slate-300 whitespace-pre-wrap">{problem.editorial}</div>
+                  : (
+                    <div className="text-center py-10 text-slate-500">
+                      <Code2 size={36} className="mx-auto mb-3 opacity-40" />
+                      <p>Editorial not yet available.</p>
+                      <p className="text-xs mt-1">Try solving it yourself first.</p>
+                    </div>
+                  )
+                }
+              </div>
+            )}
+
+            {/* ── Notes ── */}
+            {leftTab === 'notes' && (
+              <div className="h-full flex flex-col gap-2">
+                <p className="text-slate-500 text-xs">Your notes are saved locally to this browser.</p>
+                <textarea
+                  value={noteText}
+                  onChange={e => setNoteText(e.target.value)}
+                  placeholder="Jot down your approach, complexity analysis, edge cases…"
+                  className="flex-1 min-h-[300px] w-full bg-[#1a1d2e] border border-[#2a2d3a] rounded-lg p-3 text-sm text-slate-200 placeholder-slate-600 resize-none focus:outline-none focus:border-blue-500 font-mono"
+                />
+              </div>
+            )}
+
+            {/* ── Submissions ── */}
+            {leftTab === 'submissions' && (
+              <div>
+                <div className="flex items-center justify-between mb-3">
+                  <span className="text-xs text-slate-400 font-medium">Your persisted submissions</span>
+                  <button
+                    type="button"
+                    onClick={() => setSubsRefreshKey(k => k + 1)}
+                    disabled={subsLoading}
+                    aria-label="Refresh submission history"
+                    className="text-xs text-cyan-400 hover:text-cyan-300 disabled:opacity-50"
+                  >
+                    {subsLoading ? 'Refreshing…' : 'Refresh'}
+                  </button>
+                </div>
+                {subsLoading ? (
+                  <div className="flex justify-center py-10">
+                    <Loader2 className="animate-spin text-blue-500" size={28} />
+                  </div>
+                ) : submissions.length === 0 ? (
+                  <div className="text-center py-10 text-slate-500">
+                    <History size={36} className="mx-auto mb-3 opacity-40" />
+                    <p>No submissions yet.</p>
+                    <p className="text-xs mt-1">Submit a solution to see your history here.</p>
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    {submissions.map((sub, i) => {
+                      const subKey = sub._id || i
+                      const isExpanded = expandedSubId === subKey
+                      return (
+                        <div key={subKey} className="rounded-lg bg-[#1a1d2e] border border-[#2a2d3a] overflow-hidden">
+                          <button
+                            type="button"
+                            onClick={() => setExpandedSubId(isExpanded ? null : subKey)}
+                            className="w-full flex items-center justify-between px-4 py-3 text-left hover:bg-[#22263b] transition-colors"
+                          >
+                            <div className="space-y-1">
+                              <StatusBadge status={sub.status} />
+                              <p className="text-xs text-slate-400">
+                                {sub.language} · {sub.testsPassed ?? '?'}/{sub.totalTests ?? '?'} tests
+                              </p>
+                              <p className="text-[11px] text-slate-500 flex items-center gap-3">
+                                <span>{formatMetric(sub.runtime)}</span>
+                                <span>{formatMetric(sub.memory)}</span>
+                              </p>
+                            </div>
+                            <div className="text-right space-y-1">
+                              <span className="text-xs text-slate-500 block">
+                                {sub.executedAt || sub.createdAt
+                                  ? new Date(sub.executedAt || sub.createdAt).toLocaleString()
+                                  : ''}
+                              </span>
+                              <span className="text-[11px] text-cyan-400 inline-flex items-center gap-0.5">
+                                {isExpanded ? 'Hide code' : 'View code'}
+                                {isExpanded ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+                              </span>
+                            </div>
+                          </button>
+                          {isExpanded && sub.code && (
+                            <pre className="px-4 py-3 bg-[#12141f] border-t border-[#2a2d3a] text-[11px] text-slate-300 font-mono overflow-x-auto max-h-60 whitespace-pre">
+                              {sub.code}
+                            </pre>
+                          )}
+                        </div>
+                      )
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* ── Workspace: Saved & Recent Problems ── */}
+            {leftTab === 'saved' && (
+              <div className="space-y-5">
+                <div>
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-2">Recent Problems</h3>
+                  {recentProblems.length > 0 ? (
+                    <div className="space-y-1.5">
+                      {recentProblems.map((rp) => (
+                        <Link
+                          key={rp.id}
+                          to={`/problems/${rp.slug || rp.id}`}
+                          className="flex items-center justify-between gap-2 px-3 py-2 rounded-[8px] border border-[#253244] bg-[#151D28] hover:border-[#35475F] text-xs"
+                        >
+                          <span className="truncate font-medium text-[#E2E8F0]">{rp.title}</span>
+                          <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded shrink-0 ${DIFFICULTY_COLORS[rp.difficulty] || 'text-slate-400'}`}>
+                            {rp.difficulty}
+                          </span>
+                        </Link>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-xs text-slate-500">Problems you open appear here.</p>
+                  )}
+                </div>
+                <div>
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-2">Bookmarked</h3>
+                  {savedProblems.length > 0 ? (
+                    <div className="space-y-1.5">
+                      {savedProblems.map((sp) => (
+                        <Link
+                          key={sp._id}
+                          to={`/problems/${sp.slug || sp._id}`}
+                          className="flex items-center justify-between gap-2 px-3 py-2 rounded-[8px] border border-[#253244] bg-[#151D28] hover:border-[#35475F] text-xs"
+                        >
+                          <span className="truncate font-medium text-[#E2E8F0]">{sp.title}</span>
+                          <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded shrink-0 ${DIFFICULTY_COLORS[sp.difficulty] || 'text-slate-400'}`}>
+                            {sp.difficulty}
+                          </span>
+                        </Link>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-xs text-slate-500">No bookmarked problems yet.</p>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* ── Discussion ── */}
+            {leftTab === 'discussion' && (
+              <Discussion problemId={id} />
+            )}
+          </div>
+        </aside>
+        <div
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Resize problem panel"
+          onPointerDown={startHorizontalResize('left')}
+          className="hidden lg:block w-1 cursor-col-resize bg-[#253244]/40 hover:bg-[#22D3EE]/70 transition-colors shrink-0"
+        />
+        </>
+        )}
+
+        {/* CENTER — Monaco Code Editor + Resizable Results Panel */}
+        <div className="flex-1 min-w-0 flex flex-col overflow-hidden">
+
+          {/* Editor toolbar */}
+          <div className="flex items-center justify-between px-3 py-2 bg-[#12141f] border-b border-[#2a2d3a] shrink-0">
+            <div className="flex items-center gap-2">
+              {/* Language selector */}
+              <select
+                value={language}
+                onChange={e => handleLanguageChange(e.target.value)}
+                className="bg-[#1a1d2e] border border-[#2a2d3a] text-slate-300 text-xs rounded px-2 py-1 focus:outline-none focus:border-blue-500"
+              >
+                {LANGUAGES.map(l => (
+                  <option key={l.id} value={l.id}>{l.label}</option>
+                ))}
+              </select>
+
+              {/* Font size */}
+              <div className="flex items-center gap-1 bg-[#1a1d2e] border border-[#2a2d3a] rounded px-1">
+                <button
+                  onClick={() => setFontSize(s => Math.max(10, s - 1))}
+                  className="p-1 text-slate-400 hover:text-white"
+                  title="Decrease font size"
+                >
+                  <Minus size={12} />
+                </button>
+                <span className="text-xs text-slate-400 w-5 text-center select-none">{fontSize}</span>
+                <button
+                  onClick={() => setFontSize(s => Math.min(24, s + 1))}
+                  className="p-1 text-slate-400 hover:text-white"
+                  title="Increase font size"
+                >
+                  <Plus size={12} />
+                </button>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2">
+              {/* Auto-save indicator */}
+              {autoSaved && (
+                <span className="text-xs text-emerald-400 flex items-center gap-1">
+                  <CheckCircle2 size={12} /> Auto-saved
+                </span>
+              )}
+
+              {/* Dry Run shortcut button */}
+              <button
+                onClick={() => { setBottomTab('dryrun'); setBottomOpen(true); if (!dryRunResult) handleDryRun() }}
+                disabled={dryRunLoading}
+                title="AI Dry Run — step-by-step trace"
+                className="flex items-center gap-1 px-2 py-1 text-xs text-amber-400 bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 rounded transition-colors disabled:opacity-50"
+              >
+                {dryRunLoading ? <Loader2 size={11} className="animate-spin" /> : <Footprints size={11} />}
+                Dry Run
+              </button>
+
+              {/* Format code */}
+              <button
+                type="button"
+                onClick={handleFormatCode}
+                className="p-1.5 text-slate-400 hover:text-slate-100 transition-colors rounded hover:bg-[#1B2633]"
+                title="Format code"
+                aria-label="Format code"
+              >
+                <AlignLeft size={14} />
+              </button>
+
+              {/* Copy code */}
+              <button
+                type="button"
+                onClick={handleCopyCode}
+                className="p-1.5 text-slate-400 hover:text-slate-100 transition-colors rounded hover:bg-[#1B2633]"
+                title="Copy code"
+                aria-label="Copy code"
+              >
+                <Copy size={14} />
+              </button>
+
+              {/* Editor theme toggle */}
+              <button
+                type="button"
+                onClick={() => setEditorTheme((t) => (t === 'vs-dark' ? 'light' : 'vs-dark'))}
+                className="p-1.5 text-slate-400 hover:text-slate-100 transition-colors rounded hover:bg-[#1B2633]"
+                title="Toggle editor theme"
+                aria-label="Toggle editor theme"
+              >
+                {editorTheme === 'vs-dark' ? <Sun size={14} /> : <Moon size={14} />}
+              </button>
+
+              {/* Reset code */}
+              <button
+                onClick={handleResetCode}
+                className="p-1.5 text-slate-500 hover:text-slate-200 transition-colors rounded hover:bg-slate-700"
+                title="Reset code"
+              >
+                <RotateCcw size={14} />
+              </button>
+
+              {/* Full-screen toggle */}
+              <button
+                onClick={() => setFullscreen(f => !f)}
+                className="p-1.5 text-slate-500 hover:text-slate-200 transition-colors rounded hover:bg-slate-700"
+                title={fullscreen ? 'Exit fullscreen' : 'Fullscreen editor'}
+              >
+                {fullscreen ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+              </button>
+            </div>
+          </div>
+
+          {/* Monaco Editor */}
+          <div className="flex-1 overflow-hidden">
+            <Editor
+              height="100%"
+              language={monacoLang}
+              value={code}
+              onChange={handleCodeChange}
+              onMount={(editor) => { editorRef.current = editor }}
+              theme={editorTheme}
+              options={{
+                fontSize,
+                minimap:         { enabled: false },
+                scrollBeyondLastLine: false,
+                wordWrap:        'on',
+                tabSize:         2,
+                automaticLayout: true,
+                padding:         { top: 12 },
+                fontFamily:      "'JetBrains Mono', 'Fira Code', monospace",
+                fontLigatures:   true,
+              }}
             />
           </div>
-        )}
 
-        {/* Monaco Editor */}
-        <div className="flex-1 overflow-hidden">
-          <Editor
-            height="100%"
-            language={lang.monaco}
-            value={code}
-            onChange={v => setCode(v || '')}
-            theme="vs-dark"
-            onMount={e => { editorRef.current = e }}
-            loading={
-              <div className="bg-[#0d1117] h-full flex items-center justify-center">
-                <span className="text-nx-muted text-sm animate-pulse">Loading editor...</span>
-              </div>
-            }
-            options={{
-              minimap:                { enabled: false },
-              fontSize:               14,
-              scrollBeyondLastLine:   false,
-              lineNumbers:            'on',
-              fontFamily:             '"Fira Code", "Cascadia Code", monospace',
-              renderLineHighlight:    'line',
-              overviewRulerBorder:    false,
-              tabSize:                4,
-              automaticLayout:        true,
-            }}
-          />
-        </div>
-
-        {/* Output / Results Panel */}
-        {(runResult || submitResult) && (
-          <div className="border-t border-nx-border bg-[#161b22] flex flex-col flex-shrink-0" style={{ maxHeight: '45%' }}>
-            {/* Panel tabs */}
-            <div className="flex border-b border-nx-border">
-              <button onClick={() => setActiveResultTab('output')}
-                className={`px-4 py-2 text-xs font-semibold transition ${activeResultTab === 'output' ? 'text-cyan-400 border-b-2 border-cyan-400' : 'text-nx-muted hover:text-nx-text'}`}>
-                Output
-              </button>
-              {submitResult && (
-                <button onClick={() => setActiveResultTab('testcases')}
-                  className={`px-4 py-2 text-xs font-semibold transition ${activeResultTab === 'testcases' ? 'text-cyan-400 border-b-2 border-cyan-400' : 'text-nx-muted hover:text-nx-text'}`}>
-                  Test Cases {submitResult.results ? `(${submitResult.results.filter(r => r.status === 'Accepted').length}/${submitResult.results.length})` : ''}
+          {/* AI Review Panel — slides in above bottom panel when active */}
+          {reviewOpen && (
+            <div className="border-t border-violet-500/30 bg-[#0f0d1a] flex flex-col shrink-0 max-h-52">
+              <div className="flex items-center justify-between px-4 py-2 border-b border-violet-500/20 bg-[#130f1f]">
+                <span className="text-xs font-bold text-violet-300 flex items-center gap-1.5">
+                  <Sparkles size={12} aria-hidden="true" />
+                  AI Code Review
+                </span>
+                <button
+                  onClick={() => setReviewOpen(false)}
+                  className="text-slate-500 hover:text-slate-200 p-1 rounded"
+                  aria-label="Close review panel"
+                >
+                  <XCircle size={14} />
                 </button>
-              )}
+              </div>
+              <div className="flex-1 overflow-y-auto p-3 text-xs text-slate-300 leading-relaxed">
+                {reviewLoading && (
+                  <div className="flex items-center gap-2 text-violet-300">
+                    <Loader2 size={13} className="animate-spin" />
+                    <span>Analysing your code…</span>
+                  </div>
+                )}
+                {reviewError && !reviewLoading && (
+                  <div className="flex items-start gap-2 text-rose-300">
+                    <AlertTriangle size={13} className="shrink-0 mt-0.5" />
+                    <span>{reviewError}</span>
+                  </div>
+                )}
+                {reviewResult && !reviewLoading && (
+                  <div className="whitespace-pre-wrap">{reviewResult}</div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* ── Resizable Bottom Panel ────────────────────────────────── */}
+          {bottomOpen && (
+            <div
+              role="separator"
+              aria-orientation="horizontal"
+              aria-label="Resize results panel"
+              onPointerDown={startBottomResize}
+              className="h-1 cursor-row-resize bg-[#253244]/50 hover:bg-[#22D3EE]/70 transition-colors shrink-0"
+            />
+          )}
+          <div
+            style={bottomOpen ? { height: `${bottomHeight}px` } : undefined}
+            className={`border-t border-[#253244] bg-[#0F1721] flex flex-col shrink-0 ${bottomOpen ? '' : 'h-9'}`}
+          >
+            {/* Bottom tab bar */}
+            <div className="flex items-center border-b border-[#2a2d3a] bg-[#12141f] shrink-0">
+              {bottomTabs.map(({ key, icon: Icon, label }) => (
+                <button
+                  key={key}
+                  onClick={() => { setBottomTab(key); setBottomOpen(true) }}
+                  className={`flex items-center gap-1.5 px-3 py-2 text-xs font-medium border-b-2 transition-colors
+                    ${bottomTab === key
+                      ? 'border-blue-500 text-blue-400'
+                      : 'border-transparent text-slate-500 hover:text-slate-300'}`}
+                >
+                  <Icon size={12} />
+                  {label}
+                </button>
+              ))}
+              <div className="ml-auto flex items-center pr-2">
+                <button
+                  onClick={() => setBottomOpen(o => !o)}
+                  className="p-1 text-slate-500 hover:text-slate-300"
+                  title={bottomOpen ? 'Collapse' : 'Expand'}
+                >
+                  {bottomOpen ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
+                </button>
+              </div>
             </div>
 
-            <div className="overflow-y-auto p-4 space-y-3">
-              {/* Verdict banner (submit only) */}
-              {submitResult?.verdict && (
-                <div className={`flex items-center gap-3 px-4 py-2.5 rounded-xl border text-sm font-bold ${verdictStyle}`}>
-                  <span>
-                    {submitResult.verdict === 'Accepted' ? '✅' : submitResult.verdict === 'Wrong Answer' ? '❌' : '⚠️'}
-                    {' '}{submitResult.verdict}
-                  </span>
-                  {submitResult.testsPassed !== undefined && (
-                    <span className="font-normal text-xs opacity-75 ml-auto">
-                      {submitResult.testsPassed}/{submitResult.testsTotal} tests passed
-                      {submitResult.time ? ` · ${submitResult.time}` : ''}
-                    </span>
-                  )}
-                </div>
-              )}
+            {/* Bottom content */}
+            {bottomOpen && (
+              <div className="flex-1 overflow-y-auto p-3 text-xs">
 
-              {/* Run output */}
-              {activeResultTab === 'output' && runResult && (
-                <div>
-                  <div className="flex items-center gap-3 mb-2">
-                    <span className={`text-xs font-bold ${VERDICT_COLOR[runResult.status] || 'text-nx-muted'}`}>
-                      {runResult.status || 'Error'}
-                    </span>
-                    {runResult.time && <span className="text-xs text-nx-muted">⏱ {runResult.time}s</span>}
-                  </div>
-                  {runResult.compileOutput && (
-                    <pre className="text-orange-400 text-xs font-mono whitespace-pre-wrap mb-2 bg-orange-400/5 border border-orange-400/20 rounded-lg p-3">
-                      {runResult.compileOutput}
-                    </pre>
-                  )}
-                  {runResult.stdout && (
-                    <pre className="text-green-300 text-xs font-mono whitespace-pre-wrap bg-[#0d1117] border border-nx-border rounded-lg p-3">
-                      {runResult.stdout}
-                    </pre>
-                  )}
-                  {runResult.stderr && (
-                    <pre className="text-red-400 text-xs font-mono whitespace-pre-wrap mt-2 bg-red-400/5 border border-red-400/20 rounded-lg p-3">
-                      {runResult.stderr}
-                    </pre>
-                  )}
-                  {!runResult.stdout && !runResult.stderr && !runResult.compileOutput && (
-                    <p className="text-nx-muted text-xs">(no output)</p>
-                  )}
-                </div>
-              )}
-
-              {/* Per-test-case results (submit mode) */}
-              {activeResultTab === 'testcases' && submitResult?.results && (
-                <div className="space-y-2">
-                  {/* Compile error shown once if applicable */}
-                  {submitResult.results[0]?.stderr?.includes('error') && submitResult.verdict === 'Compilation Error' && (
-                    <pre className="text-orange-400 text-xs font-mono whitespace-pre-wrap bg-orange-400/5 border border-orange-400/20 rounded-lg p-3">
-                      {submitResult.results[0].stderr}
-                    </pre>
-                  )}
-                  {submitResult.results.map((r, i) => (
-                    <div key={i} className={`rounded-xl border p-3 ${
-                      r.status === 'Accepted'
-                        ? 'bg-green-400/5 border-green-400/20'
-                        : 'bg-red-400/5 border-red-400/20'
-                    }`}>
-                      <div className="flex items-center justify-between mb-1">
-                        <span className={`text-xs font-bold ${r.status === 'Accepted' ? 'text-green-400' : 'text-red-400'}`}>
-                          {r.status === 'Accepted' ? '✅' : '❌'} Test {i + 1} — {r.status}
+                {/* Test Cases */}
+                {bottomTab === 'testcases' && (
+                  <div className="space-y-2">
+                    {problem?.judgeAvailable === false && (
+                      <div className="flex items-start gap-2 rounded-lg bg-amber-900/20 border border-amber-500/30 p-3 text-amber-200">
+                        <AlertTriangle size={14} className="shrink-0 mt-0.5 text-amber-400" />
+                        <span>
+                          Automated judging is unavailable for this problem because no valid test cases are configured. You can still run code with Custom Input.
                         </span>
-                        {r.time && <span className="text-xs text-nx-muted">⏱ {r.time}s</span>}
                       </div>
-                      {/* Show expected vs actual for visible (sample) test cases */}
-                      {r.expectedOutput !== undefined && r.status !== 'Accepted' && (
-                        <div className="mt-1 space-y-1">
-                          <p className="text-xs text-nx-muted">
-                            <span className="text-cyan-400">Expected:</span>{' '}
-                            <code className="font-mono">{r.expectedOutput}</code>
-                          </p>
-                          <p className="text-xs text-nx-muted">
-                            <span className="text-red-400">Got:</span>{' '}
-                            <code className="font-mono">{r.stdout || '(empty)'}</code>
-                          </p>
+                    )}
+                    {visibleTestCases.length === 0 ? (
+                      <p className="text-slate-500">No visible sample test cases configured for this problem.</p>
+                    ) : (
+                      visibleTestCases.map((tc, i) => {
+                        const tcResult = publicResultsForCases[i] || null
+                        return <TestCaseRow key={i} tc={tc} index={i} result={tcResult} />
+                      })
+                    )}
+                    {problem?.hiddenTestCount > 0 && (
+                      <p className="text-slate-500 pt-1">
+                        +{problem.hiddenTestCount} hidden test case{problem.hiddenTestCount === 1 ? '' : 's'} evaluated on Submit.
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                {/* Custom Input */}
+                {bottomTab === 'custominput' && (
+                  <div className="space-y-2">
+                    <p className="text-slate-500">Custom stdin passed to your program when you click Run.</p>
+                    <textarea
+                      value={customInput}
+                      onChange={e => setCustomInput(e.target.value)}
+                      placeholder="Enter custom input here…"
+                      rows={4}
+                      className="w-full bg-[#1a1d2e] border border-[#2a2d3a] rounded p-2 text-slate-200 font-mono placeholder-slate-600 resize-none focus:outline-none focus:border-blue-500"
+                    />
+                  </div>
+                )}
+
+                {/* Output */}
+                {bottomTab === 'output' && (
+                  <div className="space-y-3">
+
+                    {/* Loading state */}
+                    {(running || submitting) && (
+                      <div className="flex items-center gap-2 text-cyan-300">
+                        <Loader2 size={14} className="animate-spin" />
+                        {submitting ? 'Judging against public and hidden test cases…' : 'Running code…'}
+                      </div>
+                    )}
+
+                    {/* Submit result */}
+                    {submitResult && !submitting && (
+                      <div className={`rounded-lg p-3 border ${
+                        submitResult.status === 'Accepted'
+                          ? 'bg-emerald-900/20 border-emerald-700/40'
+                          : isInfrastructureVerdict(submitResult.status)
+                            ? 'bg-amber-900/20 border-amber-600/40'
+                            : 'bg-rose-900/20 border-rose-700/40'
+                      }`}>
+                        <div className="flex flex-wrap items-center gap-2 mb-2">
+                          <StatusBadge status={submitResult.status} />
+                          {submitResult.totalTests > 0 && (
+                            <span className="text-slate-300 font-medium">
+                              Total: {submitResult.testsPassed ?? 0}/{submitResult.totalTests} passed
+                            </span>
+                          )}
+                          {submitResult.publicTestsTotal > 0 && (
+                            <span className="text-slate-400">
+                              Public: {submitResult.publicTestsPassed ?? 0}/{submitResult.publicTestsTotal}
+                            </span>
+                          )}
+                          {submitResult.hiddenTestsTotal > 0 && (
+                            <span className="text-slate-400">
+                              Hidden: {submitResult.hiddenTestsPassed ?? 0}/{submitResult.hiddenTestsTotal}
+                            </span>
+                          )}
                         </div>
-                      )}
-                      {r.stderr && r.status !== 'Accepted' && (
-                        <pre className="text-red-400 text-xs font-mono whitespace-pre-wrap mt-1 opacity-70 max-h-20 overflow-y-auto">
-                          {r.stderr}
+
+                        <div className="flex flex-wrap gap-4 text-slate-400 mb-2">
+                          <span className="flex items-center gap-1">
+                            <Clock size={11} /> Runtime: {formatMetric(submitResult.runtime)}
+                          </span>
+                          <span className="flex items-center gap-1">
+                            <Cpu size={11} /> Memory: {formatMetric(submitResult.memory)}
+                          </span>
+                        </div>
+
+                        {submitResult.error && (
+                          <div className={`flex items-start gap-2 rounded p-2 mb-2 border ${
+                            isInfrastructureVerdict(submitResult.status)
+                              ? 'bg-amber-950/40 border-amber-600/30 text-amber-200'
+                              : 'bg-rose-950/40 border-rose-700/30 text-rose-300'
+                          }`}>
+                            <AlertTriangle size={13} className="shrink-0 mt-0.5" />
+                            <pre className="whitespace-pre-wrap font-mono">{submitResult.error}</pre>
+                          </div>
+                        )}
+
+                        {submitResult.stderr && !submitResult.error && (
+                          <pre className="text-rose-300 bg-rose-950/40 border border-rose-700/30 rounded p-2 whitespace-pre-wrap font-mono mt-1">
+                            {submitResult.stderr}
+                          </pre>
+                        )}
+
+                        {/* Safe per-case results: public details shown, hidden tests show verdict only */}
+                        {submitResult.results?.length > 0 && (
+                          <div className="mt-3 space-y-2">
+                            {submitResult.results.filter(r => !r.isHidden).map((r, i) => (
+                              <div key={`pub-${i}`} className="rounded bg-[#12141f] border border-[#2a2d3a] p-2.5 space-y-1 font-mono">
+                                <div className="flex items-center gap-2">
+                                  {r.passed
+                                    ? <CheckCircle2 size={12} className="text-emerald-400" />
+                                    : <XCircle size={12} className="text-rose-400" />}
+                                  <span className={r.passed ? 'text-emerald-300 font-semibold' : 'text-rose-300 font-semibold'}>
+                                    Public Test {i + 1}: {r.status || (r.passed ? 'Accepted' : 'Wrong Answer')}
+                                  </span>
+                                </div>
+                                <div className="text-slate-400">Input: <span className="text-slate-200">{r.input || '(empty)'}</span></div>
+                                <div className="text-slate-400">Expected: <span className="text-slate-200">{r.expected}</span></div>
+                                <div className="text-slate-400">Actual: <span className={r.passed ? 'text-emerald-300' : 'text-rose-300'}>{r.actual || '(no output)'}</span></div>
+                                {r.stderr && <div className="text-rose-300 whitespace-pre-wrap">Error: {r.stderr}</div>}
+                              </div>
+                            ))}
+                            {submitResult.hiddenTestsTotal > 0 && (
+                              <div className="rounded bg-[#12141f] border border-[#2a2d3a] px-2.5 py-2 flex items-center justify-between text-slate-300">
+                                <span>Hidden Test Cases</span>
+                                <span className={
+                                  submitResult.hiddenTestsPassed === submitResult.hiddenTestsTotal
+                                    ? 'text-emerald-400 font-semibold'
+                                    : 'text-rose-400 font-semibold'
+                                }>
+                                  {submitResult.hiddenTestsPassed ?? 0}/{submitResult.hiddenTestsTotal} passed
+                                </span>
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Run result */}
+                    {runResult && !running && (
+                      <div className="space-y-2">
+                        {runResult.type === 'error' ? (
+                          <div className="space-y-2 bg-rose-900/10 border border-rose-700/30 rounded p-3">
+                            {runResult.status && <StatusBadge status={runResult.status} />}
+                            <pre className="text-rose-300 whitespace-pre-wrap font-mono">
+                              {runResult.message}
+                            </pre>
+                          </div>
+                        ) : runResult.type === 'sample' ? (
+                          <div className="space-y-2 rounded-lg p-3 bg-[#12141f] border border-[#2a2d3a]">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <StatusBadge status={runResult.data?.status} />
+                              <span className="text-slate-300">
+                                Sample Tests: {runResult.data?.testsPassed ?? 0}/{runResult.data?.totalTests ?? 0} passed
+                              </span>
+                            </div>
+                            <p className="text-slate-500">
+                              {runResult.data?.notice || 'Sample run does not mark this problem as solved.'}
+                            </p>
+                            <div className="flex gap-4 text-slate-400">
+                              <span className="flex items-center gap-1"><Clock size={11} /> Runtime: {formatMetric(runResult.data?.runtime)}</span>
+                              <span className="flex items-center gap-1"><Cpu size={11} /> Memory: {formatMetric(runResult.data?.memory)}</span>
+                            </div>
+                            {runResult.data?.results?.map((r, i) => (
+                              <div key={i} className="rounded bg-[#1a1d2e] border border-[#2a2d3a] p-2.5 space-y-1 font-mono">
+                                <div className="flex items-center gap-2">
+                                  {r.passed
+                                    ? <CheckCircle2 size={12} className="text-emerald-400" />
+                                    : <XCircle size={12} className="text-rose-400" />}
+                                  <span className={r.passed ? 'text-emerald-300 font-semibold' : 'text-rose-300 font-semibold'}>
+                                    Sample {i + 1}: {r.status}
+                                  </span>
+                                </div>
+                                <div className="text-slate-400">Input: <span className="text-slate-200">{r.input || '(empty)'}</span></div>
+                                <div className="text-slate-400">Expected: <span className="text-slate-200">{r.expected}</span></div>
+                                <div className="text-slate-400">Actual: <span className={r.passed ? 'text-emerald-300' : 'text-rose-300'}>{r.actual || '(no output)'}</span></div>
+                                {r.stderr && <div className="text-rose-300 whitespace-pre-wrap">Error: {r.stderr}</div>}
+                              </div>
+                            ))}
+                          </div>
+                        ) : (
+                          <div className="space-y-2">
+                            <div className="flex flex-wrap items-center gap-3 text-slate-400 text-xs">
+                              {runResult.data?.status && <StatusBadge status={runResult.data.status} />}
+                              <span className="flex items-center gap-1"><Clock size={11} /> Runtime: {formatMetric(runResult.data?.runtime ?? runResult.data?.time)}</span>
+                              <span className="flex items-center gap-1"><Cpu size={11} /> Memory: {formatMetric(runResult.data?.memory)}</span>
+                            </div>
+                            <p className="text-slate-500">
+                              {runResult.data?.notice || 'Custom input execution does not mark this problem as solved.'}
+                            </p>
+                            {runResult.data?.input != null && runResult.data.input !== '' && (
+                              <div>
+                                <div className="text-slate-500 mb-1">Input:</div>
+                                <pre className="text-slate-300 whitespace-pre-wrap font-mono bg-[#1a1d2e] border border-[#2a2d3a] rounded p-2">
+                                  {runResult.data.input}
+                                </pre>
+                              </div>
+                            )}
+                            <div>
+                              <div className="text-slate-500 mb-1">Output:</div>
+                              <pre className="text-slate-200 whitespace-pre-wrap font-mono bg-[#1a1d2e] border border-[#2a2d3a] rounded p-3">
+                                {runResult.data?.output || runResult.data?.stdout || '(no output)'}
+                              </pre>
+                            </div>
+                            {(runResult.data?.stderr || runResult.data?.error) && (
+                              <pre className="text-rose-300 whitespace-pre-wrap font-mono bg-rose-900/10 border border-rose-700/30 rounded p-3">
+                                {runResult.data.stderr || runResult.data.error}
+                              </pre>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Empty state */}
+                    {!runResult && !submitResult && !running && !submitting && (
+                      <p className="text-slate-600">Run or Submit your code to see output here.</p>
+                    )}
+                  </div>
+                )}
+
+                {/* Submission Result */}
+                {bottomTab === 'submission' && (
+                  <div className="space-y-2">
+                    {submitting ? (
+                      <div className="flex items-center gap-2 text-[#22D3EE]">
+                        <Loader2 size={14} className="animate-spin" />
+                        <span>Evaluating public and hidden test cases…</span>
+                      </div>
+                    ) : submitResult ? (
+                      <div className="rounded-[10px] border border-[#253244] bg-[#151D28] p-3 space-y-2">
+                        <div className="flex flex-wrap items-center gap-2.5">
+                          <StatusBadge status={submitResult.status} />
+                          {submitResult.totalTests > 0 && (
+                            <span className="font-mono text-xs text-[#E2E8F0]">
+                              {submitResult.testsPassed ?? 0}/{submitResult.totalTests} passed
+                              {submitResult.hiddenTestsTotal > 0 ? ` (Hidden: ${submitResult.hiddenTestsPassed ?? 0}/${submitResult.hiddenTestsTotal})` : ''}
+                            </span>
+                          )}
+                          <span className="text-[#94A3B8] font-mono">Runtime: {formatMetric(submitResult.runtime)}</span>
+                          <span className="text-[#94A3B8] font-mono">Memory: {formatMetric(submitResult.memory)}</span>
+                        </div>
+                        {(submitResult.error || submitResult.stderr) && (
+                          <pre className="p-2 rounded bg-rose-950/40 border border-rose-500/30 text-rose-300 whitespace-pre-wrap font-mono">
+                            {submitResult.error || submitResult.stderr}
+                          </pre>
+                        )}
+                      </div>
+                    ) : (
+                      <p className="text-slate-500">Submit your solution to see the authoritative judge verdict here.</p>
+                    )}
+                  </div>
+                )}
+
+                {/* Console */}
+                {bottomTab === 'console' && (
+                  <div className="space-y-1.5 font-mono text-[11px]">
+                    {consoleLogs.length === 0 ? (
+                      <p className="text-slate-500">Activity log from Run, Submit, Save, and AI actions will appear here.</p>
+                    ) : (
+                      consoleLogs.map((log) => (
+                        <div key={log.id} className="flex items-center gap-2.5 px-2 py-1 rounded bg-[#151D28] border border-[#253244]">
+                          <span className="text-[#64748B] shrink-0">{log.time}</span>
+                          <span className={log.level === 'error' ? 'text-rose-300' : log.level === 'success' ? 'text-[#31C48D]' : 'text-[#E2E8F0]'}>
+                            {log.label}
+                          </span>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                )}
+
+                {/* AI Feedback */}
+                {bottomTab === 'aifeedback' && (
+                  <div>
+                    {aiFeedback ? (
+                      <div className="rounded-[10px] border border-[#8B7CFF]/35 bg-[#151D28] p-3 space-y-1.5">
+                        <div className="flex items-center justify-between text-[10px] text-[#94A3B8]">
+                          <span className="font-bold text-[#8B7CFF]">{aiFeedback.toolLabel}</span>
+                          <span className="font-mono">{aiFeedback.at}</span>
+                        </div>
+                        <pre className="whitespace-pre-wrap font-sans text-xs text-[#E2E8F0] leading-relaxed">
+                          {aiFeedback.reply}
                         </pre>
-                      )}
-                      {/* Hidden test case: just pass/fail, no expected output */}
-                      {r.expectedOutput === undefined && r.status === 'Accepted' && (
-                        <p className="text-xs text-nx-muted">Hidden test — passed</p>
-                      )}
-                      {r.expectedOutput === undefined && r.status !== 'Accepted' && (
-                        <p className="text-xs text-nx-muted">Hidden test — failed</p>
+                      </div>
+                    ) : (
+                      <p className="text-slate-500">Run any tool in NexQode AI Intelligence (right panel) to pin feedback here.</p>
+                    )}
+                  </div>
+                )}
+
+                {/* Dry Run */}
+                {bottomTab === 'dryrun' && (
+                  <div className="space-y-3">
+                    {/* Controls row */}
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <button
+                        onClick={handleDryRun}
+                        disabled={dryRunLoading}
+                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500/15 border border-amber-500/30 text-amber-300 text-xs font-semibold hover:bg-amber-500/25 transition-colors disabled:opacity-50"
+                      >
+                        {dryRunLoading
+                          ? <Loader2 size={12} className="animate-spin" />
+                          : <Wand2 size={12} />}
+                        {dryRunResult ? 'Re-run Trace' : 'Generate Trace'}
+                      </button>
+                      {dryRunResult && (
+                        <>
+                          <button onClick={() => setDryRunStep(s => Math.max(0, s - 1))} disabled={dryRunStep === 0} className="p-1.5 rounded border border-[#2a2d3a] text-slate-400 hover:text-white disabled:opacity-30" aria-label="Previous step">
+                            <ChevronLeft size={12} />
+                          </button>
+                          <span className="text-xs text-slate-400 font-mono tabular-nums">Step {dryRunStep + 1} / {dryRunResult.steps.length}</span>
+                          <button onClick={() => setDryRunStep(s => Math.min(dryRunResult.steps.length - 1, s + 1))} disabled={dryRunStep === dryRunResult.steps.length - 1} className="p-1.5 rounded border border-[#2a2d3a] text-slate-400 hover:text-white disabled:opacity-30" aria-label="Next step">
+                            <ChevronRight size={12} />
+                          </button>
+                          <button onClick={handleDryRunPlay}  className="px-2 py-1 rounded border border-emerald-500/30 text-emerald-400 text-xs hover:bg-emerald-500/10">Play</button>
+                          <button onClick={handleDryRunPause} className="px-2 py-1 rounded border border-[#2a2d3a] text-slate-400 text-xs hover:bg-slate-700">Pause</button>
+                          <button onClick={handleDryRunReset} className="px-2 py-1 rounded border border-[#2a2d3a] text-slate-400 text-xs hover:bg-slate-700">Reset</button>
+                        </>
                       )}
                     </div>
-                  ))}
-                </div>
-              )}
-
-              {/* Submit error (no test cases seeded or backend error) */}
-              {submitResult?.error && (
-                <p className="text-red-400 text-xs">{submitResult.error}</p>
-              )}
-            </div>
+                    {dryRunLoading && (
+                      <div className="flex items-center gap-2 text-amber-300 py-2">
+                        <Loader2 size={14} className="animate-spin" />
+                        <span className="text-xs">AI is tracing your code…</span>
+                      </div>
+                    )}
+                    {dryRunError && !dryRunLoading && (
+                      <div className="flex items-start gap-2 rounded-lg bg-rose-900/20 border border-rose-700/30 p-3 text-rose-300">
+                        <AlertTriangle size={13} className="shrink-0 mt-0.5" />
+                        <span className="text-xs">{dryRunError}</span>
+                      </div>
+                    )}
+                    {dryRunResult && !dryRunLoading && (() => {
+                      const step = dryRunResult.steps[dryRunStep]
+                      if (!step) return null
+                      return (
+                        <div className="space-y-2">
+                          <div className="rounded-lg bg-amber-900/20 border border-amber-500/30 px-3 py-2">
+                            <div className="flex items-center gap-2 mb-1">
+                              <span className="text-[10px] font-bold text-amber-500 uppercase tracking-wider">Line {step.line}</span>
+                            </div>
+                            <code className="text-amber-200 font-mono text-xs">{step.code}</code>
+                            {step.note && <p className="text-slate-400 text-[11px] mt-1.5 leading-relaxed">{step.note}</p>}
+                          </div>
+                          {Object.keys(step.variables || {}).length > 0 && (
+                            <div className="rounded-lg bg-[#1a1d2e] border border-[#2a2d3a] px-3 py-2">
+                              <div className="flex items-center gap-1.5 mb-2 text-[10px] font-bold text-slate-500 uppercase tracking-wider">
+                                <Variable size={10} /> Variables
+                              </div>
+                              <div className="grid grid-cols-2 gap-x-4 gap-y-1">
+                                {Object.entries(step.variables).map(([k, v]) => (
+                                  <div key={k} className="flex items-center gap-1.5 text-xs font-mono">
+                                    <span className="text-[#22D3EE]">{k}</span>
+                                    <span className="text-slate-500">=</span>
+                                    <span className="text-emerald-300 truncate">{String(v)}</span>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+                          {dryRunStep === dryRunResult.steps.length - 1 && dryRunResult.summary && (
+                            <div className="rounded-lg bg-emerald-900/15 border border-emerald-500/25 px-3 py-2 text-xs text-emerald-300 leading-relaxed">
+                              <span className="font-bold">Output: </span>
+                              <span className="font-mono">{dryRunResult.finalOutput || '—'}</span>
+                              <p className="text-slate-400 mt-1">{dryRunResult.summary}</p>
+                            </div>
+                          )}
+                          <div className="w-full h-1 bg-[#1a1d2e] rounded-full overflow-hidden">
+                            <div className="h-full bg-amber-400 rounded-full transition-all duration-300" style={{ width: `${((dryRunStep + 1) / dryRunResult.steps.length) * 100}%` }} />
+                          </div>
+                        </div>
+                      )
+                    })()}
+                    {!dryRunResult && !dryRunLoading && !dryRunError && (
+                      <div className="text-center py-6 text-slate-500">
+                        <Footprints size={28} className="mx-auto mb-2 opacity-30" />
+                        <p className="text-xs">Click <strong className="text-amber-400">Generate Trace</strong> to step through your code line by line.</p>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
+        </div>
+
+        {/* RIGHT — NexQode AI Intelligence Panel (collapsible & resizable) */}
+        {aiOpen && (
+          <>
+            <div
+              role="separator"
+              aria-orientation="vertical"
+              aria-label="Resize AI panel"
+              onPointerDown={startHorizontalResize('right')}
+              className="hidden xl:block w-1 cursor-col-resize bg-[#253244]/40 hover:bg-[#8B7CFF]/70 transition-colors shrink-0"
+            />
+            <div style={{ width: `${aiWidth}px` }} className="hidden xl:flex flex-col shrink-0 overflow-hidden">
+              <AiIntelligencePanel
+                problem={problem}
+                problemId={id}
+                language={language}
+                code={code}
+                lastVerdict={submitResult?.status || runResult?.data?.status || ''}
+                lastError={submitResult?.stderr || submitResult?.error || runResult?.data?.stderr || runResult?.message || ''}
+                lastOutput={runResult?.data?.output || runResult?.data?.stdout || ''}
+                requestedTool={aiRequestedTool}
+                onToolRequestHandled={() => setAiRequestedTool(null)}
+                onFeedbackUpdate={(entry) => {
+                  setAiFeedback(entry)
+                  appendLog(`AI ${entry.toolLabel} completed`, 'info')
+                }}
+                onCollapse={() => setAiOpen(false)}
+              />
+            </div>
+          </>
         )}
       </div>
-
-      <AIChatbot problemTitle={problem?.title} problemDescription={problem?.description} code={code} language={lang.value} />
-
-      {/* Badge notification */}
-      {newBadges.length > 0 && (
-        <div className="fixed top-20 right-6 z-50 space-y-3">
-          {newBadges.map((b, i) => (
-            <div key={i} className="bg-gradient-to-r from-yellow-400/20 to-orange-400/20 border border-yellow-400/40 rounded-2xl px-5 py-4 shadow-2xl animate-bounce flex items-center gap-3 max-w-xs">
-              <span className="text-3xl">{b.icon}</span>
-              <div>
-                <p className="text-yellow-400 font-black text-sm">🏅 Badge Earned!</p>
-                <p className="text-white font-semibold text-sm">{b.name}</p>
-                <p className="text-nx-muted text-xs">{b.description}</p>
-              </div>
-              <button onClick={() => setNewBadges([])} className="ml-auto text-nx-muted hover:text-nx-text">✕</button>
-            </div>
-          ))}
-        </div>
-      )}
     </div>
   )
 }

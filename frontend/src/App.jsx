@@ -1,70 +1,126 @@
+import { lazy, Suspense } from 'react'
 import { BrowserRouter, Routes, Route, useLocation } from 'react-router-dom'
-import { AuthProvider } from './context/AuthContext'
+import { Toaster } from 'react-hot-toast'
+import { AuthProvider, useAuth } from './context/AuthContext'
 import { ThemeProvider } from './context/ThemeContext'
+import { WorkspaceProvider } from './context/WorkspaceContext'
 import Navbar from './components/Navbar'
+import AppShell from './components/AppShell'
+import Footer from './components/Footer'
 import AIChatbot from './components/AIChatbot'
 import ProtectedRoute from './components/ProtectedRoute'
 import Home from './pages/Home'
-import Problems from './pages/Problems'
-import ProblemDetail from './pages/ProblemDetail'
-import Dashboard from './pages/Dashboard'
-import Analytics from './pages/Analytics'
-import Badges from './pages/Badges'
-import Bookmarks from './pages/Bookmarks'
-import Interview from './pages/Interview'
-import Revision from './pages/Revision'
-import Login from './pages/Login'
-import Signup from './pages/Signup'
-import UniversalProfile from './pages/UniversalProfile'
-import PublicProfile from './pages/PublicProfile'
-import Roadmap from './pages/Roadmap'
-import Contests from './pages/Contests'
-import ContestDetail from './pages/ContestDetail'
-import ContestLeaderboard from './pages/ContestLeaderboard'
 
-// Simple Coming Soon page
-function ComingSoon({ title, desc }) {
+// Route-level code splitting to keep initial bundle lean (Monaco/Recharts load on demand)
+const Problems = lazy(() => import('./pages/Problems'))
+const ProblemDetail = lazy(() => import('./pages/ProblemDetail'))
+const Roadmaps = lazy(() => import('./pages/Roadmaps'))
+const Contests = lazy(() => import('./pages/Contests'))
+const AlgorithmVisualizer = lazy(() => import('./pages/AlgorithmVisualizer'))
+const InfoPage = lazy(() => import('./pages/InfoPage'))
+const Dashboard = lazy(() => import('./pages/Dashboard'))
+const Analytics = lazy(() => import('./pages/Analytics'))
+const Badges = lazy(() => import('./pages/Badges'))
+const Bookmarks = lazy(() => import('./pages/Bookmarks'))
+const Interview = lazy(() => import('./pages/Interview'))
+const Leaderboard = lazy(() => import('./pages/Leaderboard'))
+const CodingProfile = lazy(() => import('./pages/CodingProfile'))
+const PublicCodingProfile = lazy(() =>
+  import('./pages/CodingProfile').then((m) => ({ default: m.PublicCodingProfile }))
+)
+const LearningHub = lazy(() => import('./pages/LearningHub'))
+const SqlPlayground = lazy(() => import('./pages/SqlPlayground'))
+const PracticeLabs = lazy(() => import('./pages/PracticeLabs'))
+const CareerHub = lazy(() => import('./pages/CareerHub'))
+const Assessments = lazy(() => import('./pages/Assessments'))
+const SystemDesignLab = lazy(() => import('./pages/SystemDesignLab'))
+const AdminDashboard = lazy(() => import('./pages/AdminDashboard'))
+const Login = lazy(() => import('./pages/Login'))
+const Signup = lazy(() => import('./pages/Signup'))
+
+function RouteFallback() {
   return (
-    <div className="pt-14 min-h-screen flex items-center justify-center" style={{ backgroundColor: '#090D14' }}>
-      <div className="text-center px-6">
-        <div className="w-16 h-16 rounded-2xl bg-nx-cyan/10 border border-nx-cyan/20 flex items-center justify-center mx-auto mb-4">
-          <span className="text-2xl">🚧</span>
-        </div>
-        <h1 className="font-display font-bold text-2xl text-nx-text mb-2">{title}</h1>
-        <p className="text-nx-muted text-sm max-w-sm">{desc}</p>
-        <a href="/" className="inline-flex mt-6 text-sm text-nx-cyan border border-nx-cyan/30 px-5 py-2 rounded-xl hover:bg-nx-cyan/10 transition-colors">← Go Home</a>
-      </div>
+    <div className="min-h-screen pt-24 flex items-center justify-center bg-nq-bg text-nq-muted text-sm">
+      Loading…
     </div>
   )
 }
 
 function AppContent() {
   const { pathname } = useLocation()
-  const hideNavbar = pathname === '/login' || pathname === '/signup'
+  const { user } = useAuth()
+  const isAuthPage = pathname === '/login' || pathname === '/signup'
+  const isLanding = pathname === '/'
+  const isWorkspacePage = pathname === '/interview' || pathname.startsWith('/problems/')
+  const useSidebarShell = Boolean(user) && !isAuthPage && !isLanding && !isWorkspacePage
+
+  const routesTree = (
+    <main id="main-content" tabIndex={-1}>
+      <Suspense fallback={<RouteFallback />}>
+        <Routes>
+          <Route path="/" element={<Home />} />
+          <Route path="/problems" element={<Problems />} />
+          <Route path="/problems/:id" element={<ProblemDetail />} />
+          <Route path="/roadmaps" element={<Roadmaps />} />
+          <Route path="/visualize" element={<AlgorithmVisualizer />} />
+          <Route path="/contests" element={<Contests />} />
+          <Route path="/about" element={<InfoPage page="about" />} />
+          <Route path="/contact" element={<InfoPage page="contact" />} />
+          <Route path="/privacy" element={<InfoPage page="privacy" />} />
+          <Route path="/terms" element={<InfoPage page="terms" />} />
+          <Route path="/login" element={<Login />} />
+          <Route path="/signup" element={<Signup />} />
+          <Route path="/dashboard" element={<ProtectedRoute><Dashboard /></ProtectedRoute>} />
+          <Route path="/learning" element={<ProtectedRoute><LearningHub /></ProtectedRoute>} />
+          <Route path="/sql" element={<SqlPlayground />} />
+          <Route path="/labs" element={<PracticeLabs />} />
+          <Route path="/career" element={<CareerHub />} />
+          <Route path="/assessments" element={<Assessments />} />
+          <Route path="/system-design" element={<SystemDesignLab />} />
+          <Route path="/admin" element={<ProtectedRoute><AdminDashboard /></ProtectedRoute>} />
+          <Route path="/profile" element={<ProtectedRoute><CodingProfile /></ProtectedRoute>} />
+          <Route path="/profile/public/:handle" element={<PublicCodingProfile />} />
+          <Route path="/analytics" element={<ProtectedRoute><Analytics /></ProtectedRoute>} />
+          <Route path="/badges" element={<ProtectedRoute><Badges /></ProtectedRoute>} />
+          <Route path="/bookmarks" element={<ProtectedRoute><Bookmarks /></ProtectedRoute>} />
+          <Route path="/interview" element={<Interview />} />
+          <Route path="/leaderboard" element={<Leaderboard />} />
+        </Routes>
+      </Suspense>
+    </main>
+  )
 
   return (
     <>
-      {!hideNavbar && <Navbar />}
-      <Routes>
-        <Route path="/" element={<Home />} />
-        <Route path="/problems" element={<Problems />} />
-        <Route path="/problems/:id" element={<ProblemDetail />} />
-        <Route path="/login" element={<Login />} />
-        <Route path="/signup" element={<Signup />} />
-        <Route path="/dashboard" element={<ProtectedRoute><Dashboard /></ProtectedRoute>} />
-        <Route path="/analytics" element={<ProtectedRoute><Analytics /></ProtectedRoute>} />
-        <Route path="/badges" element={<ProtectedRoute><Badges /></ProtectedRoute>} />
-        <Route path="/bookmarks" element={<ProtectedRoute><Bookmarks /></ProtectedRoute>} />
-        <Route path="/interview" element={<Interview />} />
-        <Route path="/revision" element={<ProtectedRoute><Revision /></ProtectedRoute>} />
-        <Route path="/profile" element={<ProtectedRoute><UniversalProfile /></ProtectedRoute>} />
-        <Route path="/profile/public/:userId" element={<PublicProfile />} />
-        <Route path="/roadmap" element={<Roadmap />} />
-        <Route path="/contests" element={<Contests />} />
-        <Route path="/contests/:id/solve" element={<ProtectedRoute><ContestDetail /></ProtectedRoute>} />
-        <Route path="/contests/:id/leaderboard" element={<ContestLeaderboard />} />
-      </Routes>
-      {!hideNavbar && <AIChatbot />}
+      {!isAuthPage && (
+        <a href="#main-content" className="skip-link">
+          Skip to main content
+        </a>
+      )}
+      {!isAuthPage && !useSidebarShell && <Navbar />}
+      <Toaster
+        position="top-right"
+        toastOptions={{
+          style: {
+            background: '#151D28',
+            color: '#E2E8F0',
+            border: '1px solid #253244',
+            borderRadius: '10px',
+            fontSize: '13px',
+          },
+          success: { iconTheme: { primary: '#31C48D', secondary: '#151D28' } },
+          error: { iconTheme: { primary: '#F43F5E', secondary: '#151D28' } },
+        }}
+      />
+      {useSidebarShell ? (
+        <AppShell>{routesTree}</AppShell>
+      ) : (
+        <>
+          {routesTree}
+          {!isAuthPage && !isWorkspacePage && <Footer />}
+        </>
+      )}
+      {!isAuthPage && <AIChatbot />}
     </>
   )
 }
@@ -73,9 +129,11 @@ export default function App() {
   return (
     <ThemeProvider>
       <AuthProvider>
-        <BrowserRouter>
-          <AppContent />
-        </BrowserRouter>
+        <WorkspaceProvider>
+          <BrowserRouter>
+            <AppContent />
+          </BrowserRouter>
+        </WorkspaceProvider>
       </AuthProvider>
     </ThemeProvider>
   )

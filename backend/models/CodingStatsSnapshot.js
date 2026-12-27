@@ -1,26 +1,27 @@
-'use strict';
-
 const mongoose = require('mongoose');
 
-const PLATFORM_ENUM = ['github', 'codeforces', 'leetcode', 'gfg', 'hackerrank', 'codechef'];
-
+/**
+ * CodingStatsSnapshot — immutable point-in-time statistics per platform.
+ * Every numeric field carries provenance via `source` ('api' | 'manual').
+ * Unavailable metrics stay null — never fabricated.
+ */
 const codingStatsSnapshotSchema = new mongoose.Schema({
-  userId:        { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
-  platform:      { type: String, enum: PLATFORM_ENUM, required: true },
-  snapshotDate:  { type: Date, default: Date.now, required: true },
-  totalSolved:   { type: Number, default: 0 },
-  easySolved:    { type: Number, default: 0 },
-  mediumSolved:  { type: Number, default: 0 },
-  hardSolved:    { type: Number, default: 0 },
-  contestRating: { type: Number, default: null },
-  contestRank:   { type: Number, default: null },
-  globalRank:    { type: Number, default: null },
-  contributions: { type: Number, default: null },
-  publicRepos:   { type: Number, default: null },
-  followers:     { type: Number, default: null },
-  rawData:       { type: mongoose.Schema.Types.Mixed },
+  userId: { type: String, required: true, index: true },
+  platform: { type: String, required: true },
+  capturedAt: { type: Date, default: Date.now, index: true },
+  solvedTotal: { type: Number, min: 0, default: null },
+  easy:   { type: Number, min: 0, default: null },
+  medium: { type: Number, min: 0, default: null },
+  hard:   { type: Number, min: 0, default: null },
+  rating: { type: Number, default: null },
+  rank:   { type: String, default: null },
+  contestsCount: { type: Number, min: 0, default: null },
+  repos:  { type: Number, min: 0, default: null },
+  contributionsLastYear: { type: Number, min: 0, default: null },
+  // provenance: 'api' for live provider sync, 'manual' for user-entered values
+  source: { type: String, enum: ['api', 'manual'], required: true },
 }, { timestamps: true });
 
-codingStatsSnapshotSchema.index({ userId: 1, platform: 1, snapshotDate: -1 });
+codingStatsSnapshotSchema.index({ userId: 1, platform: 1, capturedAt: -1 });
 
 module.exports = mongoose.model('CodingStatsSnapshot', codingStatsSnapshotSchema);

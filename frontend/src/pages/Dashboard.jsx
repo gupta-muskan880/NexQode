@@ -1,62 +1,139 @@
 import { useState, useEffect } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
-import axios from 'axios'
-import { useAuth } from '../context/AuthContext'
+import { Link } from 'react-router-dom'
 import {
-  Flame, Trophy, Target, TrendingUp, CalendarDays,
-  CheckCircle2, XCircle, Clock, ChevronRight, AlertCircle
+  Flame,
+  Code2,
+  Trophy,
+  Zap,
+  Sparkles,
+  Clock,
+  ArrowRight,
+  Bookmark,
+  BarChart3,
+  Crown,
+  Mic,
+  Brain,
+  AlertCircle,
+  RefreshCw,
+  TrendingDown,
+  Target,
+  Calendar,
 } from 'lucide-react'
-
-const API = 'http://localhost:5000'
+import api from '../api'
+import { useAuth } from '../context/AuthContext'
+import { VERDICT_STYLES } from '../utils/languages'
+import BadgeArtwork from '../components/BadgeArtwork'
+import { EmptyStateArt, LanguagePill, TopicGlyph } from '../components/TopicVisuals'
 
 const diffStyle = {
-  Easy:   'text-green-400 bg-green-500/10 border-green-500/20',
-  Medium: 'text-yellow-400 bg-yellow-500/10 border-yellow-500/20',
-  Hard:   'text-red-400 bg-red-500/10 border-red-500/20',
+  Easy: 'text-emerald-800 bg-emerald-50 border-emerald-200 dark:text-[#31C48D] dark:bg-[#31C48D]/10 dark:border-[#31C48D]/30',
+  Medium: 'text-amber-800 bg-amber-50 border-amber-200 dark:text-[#F5B942] dark:bg-[#F5B942]/10 dark:border-[#F5B942]/30',
+  Hard: 'text-rose-800 bg-rose-50 border-rose-200 dark:text-rose-400 dark:bg-rose-500/10 dark:border-rose-500/30',
+}
+
+function heatCellClass(count) {
+  if (!count || count <= 0) return 'bg-nq-surface border-nq-border'
+  if (count === 1) return 'bg-cyan-200 border-cyan-300 dark:bg-[#22D3EE]/25 dark:border-[#22D3EE]/40'
+  if (count <= 3) return 'bg-cyan-400 border-cyan-500 dark:bg-[#22D3EE]/55 dark:border-[#22D3EE]/70'
+  return 'bg-cyan-600 border-cyan-700 dark:bg-[#22D3EE] dark:border-[#22D3EE]'
 }
 
 export default function Dashboard() {
-  const navigate = useNavigate()
   const { user, token } = useAuth()
 
-  const [daily, setDaily]           = useState(null)
+  const [daily, setDaily] = useState(null)
   const [dailyLoading, setDailyLoading] = useState(true)
-  const [timeLeft, setTimeLeft]     = useState('')
-  const [realStats, setRealStats]   = useState(null)
+  const [timeLeft, setTimeLeft] = useState('')
+  const [totals, setTotals] = useState({ total: 0, Easy: 0, Medium: 0, Hard: 0 })
+  const [stats, setStats] = useState({
+    solved: 0,
+    streak: 0,
+    easyCount: 0,
+    mediumCount: 0,
+    hardCount: 0,
+    bookmarks: 0,
+    badges: [],
+  })
+  const [analytics, setAnalytics] = useState(null)
+  const [recs, setRecs] = useState({ weakTopics: [], recommendedProblems: [], dueRevisions: [] })
   const [recentSubs, setRecentSubs] = useState([])
-  const [statsLoading, setStatsLoading] = useState(true)
-  const [readiness, setReadiness]       = useState(null)
-  const [readinessLoading, setReadinessLoading] = useState(true)
+  const [loading, setLoading] = useState(true)
 
-  const authHeader = token ? { Authorization: `Bearer ${token}` } : {}
+  // AI Mistake Memory
+  const [mistakes, setMistakes] = useState([])
+  const [mistakesLoading, setMistakesLoading] = useState(false)
+  const [analyzing, setAnalyzing] = useState(false)
+  const [mistakesError, setMistakesError] = useState(null)
 
   useEffect(() => {
-    axios.get(`${API}/daily-challenge`)
-      .then(r => setDaily(r.data))
+    api
+      .get('/daily-challenge')
+      .then((r) => setDaily(r.data))
       .catch(() => setDaily(null))
       .finally(() => setDailyLoading(false))
 
-    if (token) {
-      setStatsLoading(true)
-      Promise.all([
-        axios.get(`${API}/user/stats`, { headers: authHeader }),
-        axios.get(`${API}/api/submissions/me`, { headers: authHeader }),
-      ]).then(([statsRes, subsRes]) => {
-        setRealStats(statsRes.data)
-        setRecentSubs(subsRes.data)
-      }).catch(() => {}).finally(() => setStatsLoading(false))
+    api
+      .get('/api/problems/summary')
+      .then((r) => {
+        const d = r.data?.difficultyCounts || {}
+        setTotals({
+          total: r.data?.total || 0,
+          Easy: d.Easy || 0,
+          Medium: d.Medium || 0,
+          Hard: d.Hard || 0,
+        })
+      })
+      .catch(() => {})
 
-      axios.get(`${API}/api/placement/readiness`, { headers: authHeader })
-        .then(r => setReadiness(r.data))
-        .catch(() => setReadiness(null))
-        .finally(() => setReadinessLoading(false))
+    if (token) {
+      Promise.all([
+        api.get('/user/stats'),
+        api.get('/api/submissions/me'),
+        api.get('/api/analytics').catch(() => ({ data: null })),
+        api.get('/api/learning/recommendations').catch(() => ({ data: null })),
+      ])
+        .then(([statsRes, subsRes, anRes, recRes]) => {
+          setStats(statsRes.data || {})
+          setRecentSubs(Array.isArray(subsRes.data) ? subsRes.data : [])
+          if (anRes?.data) setAnalytics(anRes.data)
+          if (recRes?.data) setRecs(recRes.data)
+        })
+        .catch((err) => console.error('Dashboard data fetch error:', err))
+        .finally(() => setLoading(false))
+
+      setMistakesLoading(true)
+      api
+        .get('/user/mistakes')
+        .then((r) => setMistakes(r.data?.patterns || []))
+        .catch(() => setMistakes([]))
+        .finally(() => setMistakesLoading(false))
     } else {
-      setStatsLoading(false)
-      setReadinessLoading(false)
+      setLoading(false)
     }
   }, [token])
 
-  // Countdown to midnight
+  const analyzeMistakes = async () => {
+    if (analyzing) return
+    setAnalyzing(true)
+    setMistakesError(null)
+    try {
+      const res = await api.post('/ai/mistakes', {})
+      if (res.data?.unavailable) {
+        setMistakesError(res.data.error || 'AI analysis unavailable right now.')
+      }
+      const fresh = await api.get('/user/mistakes')
+      setMistakes(fresh.data?.patterns || [])
+    } catch (err) {
+      setMistakesError(
+        err.response?.data?.error ||
+          err.response?.data?.message ||
+          'Could not analyze mistakes. Try again shortly.'
+      )
+    } finally {
+      setAnalyzing(false)
+    }
+  }
+
   useEffect(() => {
     const tick = () => {
       const now = new Date()
@@ -73,309 +150,475 @@ export default function Dashboard() {
     return () => clearInterval(id)
   }, [])
 
-  const levelStyle = {
-    'Beginner':        'text-nx-muted bg-gray-500/10 border-gray-500/20',
-    'Learning':        'text-blue-400 bg-blue-500/10 border-blue-500/20',
-    'Developing':      'text-yellow-400 bg-yellow-500/10 border-yellow-500/20',
-    'Interview-Ready': 'text-nx-cyan bg-nx-cyan/10 border-nx-cyan/20',
-    'Placement-Ready': 'text-green-400 bg-green-500/10 border-green-500/20',
-  }
+  const totalSubmissions = (analytics?.statusBreakdown || []).reduce((acc, s) => acc + (Number(s.value) || 0), 0) || recentSubs.length
+  const activityDays = analytics?.dailyActivity || []
+  const topicBreakdown = analytics?.topicBreakdown || []
+  const weakTopics = analytics?.weakTopics || []
 
-  const statCards = [
+  const kpiCards = [
     {
-      label: 'Total Solved',
-      value: realStats?.solved ?? 0,
-      icon: Trophy,
-      color: 'text-nx-cyan',
-      iconBg: 'bg-nx-cyan/10 border-nx-cyan/20',
+      label: 'Problems Solved',
+      value: stats.solved || 0,
+      sub: totals.total ? `of ${totals.total} indexed` : 'verified accepted',
+      pct: totals.total ? Math.min(100, Math.round(((stats.solved || 0) / totals.total) * 100)) : 0,
+      color: 'text-nq-accent-text',
+      bar: 'bg-cyan-700 dark:bg-[#22D3EE]',
+      icon: Zap,
     },
     {
-      label: 'Easy',
-      value: realStats?.easyCount ?? 0,
-      icon: Target,
-      color: 'text-green-400',
-      iconBg: 'bg-green-500/10 border-green-500/20',
-    },
-    {
-      label: 'Medium',
-      value: realStats?.mediumCount ?? 0,
-      icon: TrendingUp,
-      color: 'text-yellow-400',
-      iconBg: 'bg-yellow-500/10 border-yellow-500/20',
-    },
-    {
-      label: 'Hard',
-      value: realStats?.hardCount ?? 0,
+      label: 'Active Streak',
+      value: `${stats.streak || 0}d`,
+      sub: 'consecutive UTC days',
+      pct: Math.min(100, Math.round(((stats.streak || 0) / 30) * 100)),
+      color: 'text-amber-800 dark:text-[#F5B942]',
+      bar: 'bg-amber-600 dark:bg-[#F5B942]',
       icon: Flame,
-      color: 'text-red-400',
-      iconBg: 'bg-red-500/10 border-red-500/20',
+    },
+    {
+      label: 'Acceptance Rate',
+      value: analytics?.accuracyRate || '—',
+      sub: 'judged submissions',
+      pct: analytics?.accuracyRate && analytics.accuracyRate !== '—' ? parseInt(analytics.accuracyRate, 10) || 0 : 0,
+      color: 'text-emerald-700 dark:text-[#31C48D]',
+      bar: 'bg-emerald-600 dark:bg-[#31C48D]',
+      icon: Target,
+    },
+    {
+      label: 'Submissions',
+      value: totalSubmissions,
+      sub: `E ${stats.easyCount || 0} · M ${stats.mediumCount || 0} · H ${stats.hardCount || 0}`,
+      pct: Math.min(100, totalSubmissions * 5),
+      color: 'text-violet-700 dark:text-[#8B7CFF]',
+      bar: 'bg-violet-600 dark:bg-[#8B7CFF]',
+      icon: Code2,
     },
   ]
 
   return (
-    <div className="pt-14 min-h-screen bg-nx-bg" >
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 py-10">
-
-        {/* Header */}
-        <div className="flex items-center gap-4 mb-10">
-          <div
-            className="w-12 h-12 rounded-xl flex items-center justify-center font-display font-bold text-lg"
-            style={{ background: 'linear-gradient(135deg, #22D3EE, #6366F1)', color: '#090D14' }}
-          >
-            {user?.username?.[0]?.toUpperCase() ?? 'U'}
-          </div>
-          <div>
-            <h1 className="font-display font-bold text-xl text-nx-text">
-              {user?.username ?? 'User'}
-            </h1>
-            <div className="flex items-center gap-3 mt-0.5">
-              <span className="flex items-center gap-1 text-sm text-nx-muted">
-                <Flame className="w-3.5 h-3.5 text-orange-400" />
-                {realStats?.streak ?? 0} day streak
-              </span>
+    <div className="pt-16 min-h-screen bg-nq-bg text-nq-text">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-9 space-y-6">
+        {/* Welcome Header */}
+        <section className="relative overflow-hidden p-6 rounded-[14px] border border-nq-border bg-nq-card flex flex-col md:flex-row md:items-center justify-between gap-5">
+          <div className="nq-aurora-line absolute top-0 inset-x-0 h-[1.5px]" aria-hidden="true" />
+          <div className="flex items-center gap-4">
+            <div className="w-12 h-12 rounded-[12px] bg-cyan-700 text-white dark:bg-[#22D3EE] dark:text-[#0B1017] flex items-center justify-center font-display font-extrabold text-xl shrink-0">
+              {user?.username?.[0]?.toUpperCase() || 'N'}
+            </div>
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight">
+                  Welcome back, {user?.username || 'Developer'}
+                </h1>
+                <span className="text-[11px] px-2 py-0.5 rounded-full bg-nq-surface text-nq-accent-text font-semibold border border-nq-border inline-flex items-center gap-1">
+                  {user?.role === 'admin' ? (
+                    <Crown className="w-3 h-3 text-amber-700 dark:text-[#F5B942]" aria-hidden="true" />
+                  ) : (
+                    <Sparkles className="w-3 h-3 text-nq-secondary" aria-hidden="true" />
+                  )}
+                  <span>{user?.role === 'admin' ? 'Admin' : 'Builder'}</span>
+                </span>
+              </div>
+              <p className="text-xs mt-1 text-nq-muted">
+                {user?.email} · {stats.bookmarks || 0} bookmarks saved
+              </p>
             </div>
           </div>
-        </div>
 
-        {/* Stats */}
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
-          {statCards.map(s => {
+          <div className="flex items-center gap-2 flex-wrap">
+            <Link
+              to="/problems?judgeable=true"
+              className="px-4 py-2.5 text-xs font-bold bg-cyan-700 text-white hover:bg-cyan-800 dark:bg-[#22D3EE] dark:text-[#0B1017] dark:hover:bg-[#38BDF8] rounded-[10px] inline-flex items-center gap-1.5 transition-colors"
+            >
+              <Code2 className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Continue Practice</span>
+            </Link>
+            <Link
+              to="/learning"
+              className="px-3.5 py-2.5 text-xs font-semibold rounded-[10px] border border-nq-border bg-nq-surface text-nq-text hover:border-nq-border-strong inline-flex items-center gap-1.5 transition-colors"
+            >
+              <Brain className="w-3.5 h-3.5 text-nq-secondary" aria-hidden="true" />
+              <span>AI Mentor</span>
+            </Link>
+            <Link
+              to="/interview"
+              className="px-3.5 py-2.5 text-xs font-semibold rounded-[10px] border border-nq-border bg-nq-surface text-nq-text hover:border-nq-border-strong inline-flex items-center gap-1.5 transition-colors"
+            >
+              <Mic className="w-3.5 h-3.5 text-nq-accent-text" aria-hidden="true" />
+              <span>Mock Interview</span>
+            </Link>
+          </div>
+        </section>
+
+        {/* 4 KPI Cards */}
+        <section className="grid grid-cols-2 lg:grid-cols-4 gap-4" aria-label="Key coding metrics">
+          {kpiCards.map((s) => {
             const Icon = s.icon
             return (
-              <div
-                key={s.label}
-                className="rounded-2xl border border-nx-border p-5"
-                style={{ background: 'var(--bg-card)' }}
-              >
-                <div className={`w-8 h-8 rounded-lg border flex items-center justify-center mb-3 ${s.iconBg}`}>
-                  <Icon className={`w-4 h-4 ${s.color}`} />
+              <div key={s.label} className="p-5 rounded-[14px] border border-nq-border bg-nq-card hover:border-nq-border-strong transition-colors">
+                <div className="flex items-center justify-between mb-2">
+                  <span className="text-xs text-nq-muted font-medium">{s.label}</span>
+                  <Icon className={`w-4 h-4 ${s.color}`} aria-hidden="true" />
                 </div>
-                <p className={`font-display font-bold text-3xl ${s.color}`}>
-                  {statsLoading ? '—' : s.value}
-                </p>
-                <p className="text-nx-muted text-xs mt-1">{s.label}</p>
+                <div className={`text-2xl sm:text-3xl font-extrabold font-mono ${s.color} mb-0.5 tabular-nums`}>
+                  {loading ? '—' : s.value}
+                </div>
+                <span className="text-[11px] text-nq-subtle block mb-3">{s.sub}</span>
+                <div className="w-full h-1.5 rounded-full overflow-hidden bg-nq-surface">
+                  <div className={`h-full ${s.bar} rounded-full transition-all duration-700`} style={{ width: `${s.pct}%` }} />
+                </div>
               </div>
             )
           })}
-        </div>
+        </section>
 
-        {/* Placement Readiness */}
-        <div className="rounded-2xl border border-nx-border p-6 mb-8" style={{ background: 'var(--bg-card)' }}>
-          <div className="flex items-center justify-between mb-4">
-            <h2 className="font-display font-semibold text-nx-text">Placement Readiness</h2>
-            {readiness && !readinessLoading && (
-              <span className={`text-xs font-semibold px-2.5 py-0.5 rounded-full border ${levelStyle[readiness.readinessLevel] ?? 'text-nx-muted border-nx-border'}`}>
-                {readiness.readinessLevel}
-              </span>
+        {/* Row: Activity Heatmap + Daily Challenge */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          {/* 14-day Activity Heatmap */}
+          <div className="lg:col-span-6 p-6 rounded-[14px] border border-nq-border bg-nq-card flex flex-col justify-between">
+            <div className="flex items-center justify-between mb-4">
+              <h2 className="text-sm font-bold flex items-center gap-2">
+                <Calendar className="w-4 h-4 text-nq-accent-text" aria-hidden="true" />
+                <span>14-Day Activity</span>
+              </h2>
+              <Link to="/analytics" className="text-xs font-semibold text-nq-accent-text hover:underline inline-flex items-center gap-1">
+                <span>Full Analytics</span>
+                <ArrowRight className="w-3 h-3" aria-hidden="true" />
+              </Link>
+            </div>
+            {activityDays.length > 0 ? (
+              <>
+                <div className="grid grid-cols-7 gap-2 mb-3">
+                  {activityDays.map((d) => (
+                    <div
+                      key={d.date || d.day}
+                      title={`${d.day}: ${d.solved} accepted`}
+                      className={`aspect-square rounded-[8px] border flex flex-col items-center justify-center transition-transform hover:scale-105 ${heatCellClass(d.solved)}`}
+                    >
+                      <span className="text-[10px] font-mono font-bold text-nq-text/90">
+                        {d.solved > 0 ? d.solved : ''}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+                <div className="flex items-center justify-between text-[11px] text-nq-subtle">
+                  <span>{activityDays[0]?.day}</span>
+                  <span className="inline-flex items-center gap-1">
+                    <span>Less</span>
+                    <span className="w-2.5 h-2.5 rounded-sm bg-nq-surface border border-nq-border" />
+                    <span className="w-2.5 h-2.5 rounded-sm bg-[#22D3EE]/30" />
+                    <span className="w-2.5 h-2.5 rounded-sm bg-[#22D3EE]/65" />
+                    <span className="w-2.5 h-2.5 rounded-sm bg-[#22D3EE]" />
+                    <span>More</span>
+                  </span>
+                  <span>{activityDays[activityDays.length - 1]?.day}</span>
+                </div>
+              </>
+            ) : (
+              <div className="flex items-center gap-4 py-4 text-xs text-nq-muted">
+                <EmptyStateArt variant="heat" className="w-16 h-16 shrink-0" />
+                <span>Accepted submissions automatically light up your daily consistency grid.</span>
+              </div>
             )}
           </div>
 
-          {readinessLoading ? (
-            <div className="space-y-3 animate-pulse">
-              <div className="h-3 bg-nx-border/30 rounded-full w-full" />
-              <div className="flex gap-3">
-                <div className="h-6 bg-nx-border/30 rounded-full w-24" />
-                <div className="h-6 bg-nx-border/30 rounded-full w-24" />
+          {/* Daily Challenge */}
+          <div className="lg:col-span-6 p-6 rounded-[14px] border border-nq-border bg-nq-card flex flex-col justify-between">
+            <div>
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-nq-surface text-nq-accent-text border border-nq-border inline-flex items-center gap-1.5">
+                  <Flame className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Daily Challenge</span>
+                </span>
+                <span className="text-[11px] font-mono text-nq-muted inline-flex items-center gap-1">
+                  <Clock className="w-3 h-3 text-nq-accent-text" aria-hidden="true" />
+                  <span>Resets in <strong className="text-nq-text">{timeLeft}</strong></span>
+                </span>
               </div>
-              <div className="grid grid-cols-4 gap-3 mt-2">
-                {[1,2,3,4,5,6,7,8].map(i => (
-                  <div key={i} className="space-y-1">
-                    <div className="h-3 bg-nx-border/30 rounded w-3/4" />
-                    <div className="h-1.5 bg-nx-border/30 rounded-full w-full" />
+
+              {dailyLoading ? (
+                <div className="animate-pulse space-y-2 py-4">
+                  <div className="h-5 bg-nq-surface rounded w-1/2" />
+                  <div className="h-4 bg-nq-surface rounded w-3/4" />
+                </div>
+              ) : daily ? (
+                <div>
+                  <div className="flex flex-wrap items-center gap-2 mb-1.5">
+                    <h2 className="text-lg font-extrabold">{daily.title}</h2>
+                    <span className={`text-[11px] font-bold px-2 py-0.5 rounded border ${diffStyle[daily.difficulty] || diffStyle.Easy}`}>
+                      {daily.difficulty}
+                    </span>
                   </div>
+                  <p className="text-xs text-nq-muted mb-4">
+                    {daily.source || 'NexQode'} · Target: <span className="font-mono text-nq-text">{daily.timeComplexity || 'O(n)'}</span>
+                    {daily.judgeAvailable ? ' · Automated judge ready' : ''}
+                  </p>
+                </div>
+              ) : (
+                <p className="text-xs text-nq-muted py-4">Daily challenge available in the Problems hub.</p>
+              )}
+            </div>
+            {daily && (
+              <div className="pt-4 border-t border-nq-border flex items-center gap-3">
+                <Link
+                  to={`/problems/${daily._id}`}
+                  className="px-4 py-2 text-xs font-bold bg-cyan-700 text-white hover:bg-cyan-800 dark:bg-[#22D3EE] dark:text-[#0B1017] dark:hover:bg-[#38BDF8] rounded-[10px] inline-flex items-center gap-1.5 transition-colors"
+                >
+                  <span>Solve Challenge</span>
+                  <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                </Link>
+                <Link to="/problems" className="text-xs font-semibold text-nq-muted hover:text-nq-accent-text">
+                  Browse all
+                </Link>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Row: AI Recommendations + Topic Progress & Weak Topics */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          <div className="lg:col-span-7 p-6 rounded-[14px] border border-nq-border bg-nq-card">
+            <div className="flex items-center justify-between mb-4">
+              <h2 className="text-sm font-bold flex items-center gap-2">
+                <Sparkles className="w-4 h-4 text-nq-secondary" aria-hidden="true" />
+                <span>Recommended Next Steps</span>
+              </h2>
+              <Link to="/problems?judgeable=true" className="text-xs font-semibold text-nq-accent-text hover:underline">
+                Judge-ready bank
+              </Link>
+            </div>
+            {recs.recommendedProblems?.length > 0 ? (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {recs.recommendedProblems.slice(0, 4).map((p) => (
+                  <Link
+                    key={p._id}
+                    to={`/problems/${p.slug || p._id}`}
+                    className="p-3.5 rounded-[12px] border border-nq-border bg-nq-surface hover:border-nq-border-strong hover:bg-nq-elevated transition-colors flex flex-col justify-between gap-2"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-nq-text truncate">{p.title}</span>
+                      <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded border shrink-0 ${diffStyle[p.difficulty] || diffStyle.Medium}`}>
+                        {p.difficulty}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-nq-muted line-clamp-1">{p.reason}</p>
+                  </Link>
                 ))}
               </div>
+            ) : (
+              <div className="flex items-center gap-4 py-4 text-xs text-nq-muted">
+                <EmptyStateArt variant="rec" className="w-16 h-16 shrink-0" />
+                <span>Solve a few judge-ready problems to unlock personalized recommendations.</span>
+              </div>
+            )}
+            {recs.dueRevisions?.length > 0 && (
+              <div className="mt-4 pt-3 border-t border-nq-border flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="text-nq-warning font-semibold inline-flex items-center gap-1.5">
+                  <Clock className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>{recs.dueRevisions.length} revision item{recs.dueRevisions.length === 1 ? '' : 's'} due</span>
+                </span>
+                <Link to="/learning" className="text-nq-accent-text font-semibold hover:underline">
+                  Open Revision Queue →
+                </Link>
+              </div>
+            )}
+          </div>
+
+          <div className="lg:col-span-5 p-6 rounded-[14px] border border-nq-border bg-nq-card">
+            <div className="flex items-center justify-between mb-4">
+              <h2 className="text-sm font-bold flex items-center gap-2">
+                <BarChart3 className="w-4 h-4 text-nq-accent-text" aria-hidden="true" />
+                <span>Topic Mastery</span>
+              </h2>
+              {weakTopics.length > 0 && (
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200 dark:bg-rose-500/10 dark:text-rose-300 dark:border-rose-500/30">
+                  {weakTopics.length} weak
+                </span>
+              )}
             </div>
-          ) : !readiness ? (
-            <p className="text-nx-muted text-sm">Connect to track placement readiness</p>
-          ) : (
-            <div className="space-y-4">
-              {/* Overall progress bar */}
-              <div>
-                <div className="flex items-center justify-between mb-1.5">
-                  <span className="text-nx-muted text-xs">Overall Score</span>
-                  <span className="text-nx-text text-xs font-semibold">{readiness.readinessScore}%</span>
-                </div>
-                <div className="h-2 bg-nx-border/40 rounded-full overflow-hidden">
-                  <div
-                    className="h-full rounded-full transition-all duration-700"
-                    style={{
-                      width: `${readiness.readinessScore}%`,
-                      background: 'linear-gradient(90deg, #22D3EE, #38bdf8)',
-                    }}
-                  />
-                </div>
-              </div>
-
-              {/* Stat chips */}
-              <div className="flex flex-wrap gap-2">
-                <span className="text-xs px-3 py-1 rounded-full border border-nx-border text-nx-muted">
-                  Acceptance <span className="text-nx-text font-semibold ml-1">{readiness.acceptanceRate}%</span>
-                </span>
-                <span className="text-xs px-3 py-1 rounded-full border border-nx-border text-nx-muted">
-                  Consistency <span className="text-nx-text font-semibold ml-1">{readiness.consistencyScore}%</span>
-                </span>
-              </div>
-
-              {/* Topic coverage */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-x-6 gap-y-3">
-                {Object.entries(readiness.topicCoverage).map(([topic, count]) => (
-                  <div key={topic}>
-                    <div className="flex items-center justify-between mb-1">
-                      <span className="text-nx-muted text-xs truncate">{topic}</span>
-                      <span className="text-nx-text text-xs font-semibold ml-1">{count}</span>
+            {topicBreakdown.length > 0 ? (
+              <div className="space-y-3">
+                {topicBreakdown.slice(0, 5).map((t) => (
+                  <div key={t.topic} className="space-y-1">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-medium text-nq-text inline-flex items-center gap-1.5">
+                        <TopicGlyph topic={t.topic} className="w-3.5 h-3.5 text-nq-accent-text" />
+                        <span>{t.topic}</span>
+                      </span>
+                      <span className="font-mono text-nq-muted tabular-nums">{t.accuracy}%</span>
                     </div>
-                    <div className="h-1 bg-nx-border/40 rounded-full overflow-hidden">
+                    <div className="h-1.5 rounded-full bg-nq-surface overflow-hidden">
                       <div
-                        className="h-full rounded-full bg-nx-cyan/60"
-                        style={{ width: `${Math.min(100, count * 5)}%` }}
+                        className={`h-full rounded-full ${
+                          t.accuracy >= 70 ? 'bg-[#31C48D]' : t.accuracy >= 40 ? 'bg-[#F5B942]' : 'bg-rose-500'
+                        }`}
+                        style={{ width: `${Math.max(4, t.accuracy)}%` }}
                       />
                     </div>
                   </div>
                 ))}
               </div>
-            </div>
-          )}
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-
-          {/* Recent Submissions */}
-          <div
-            className="md:col-span-2 rounded-2xl border border-nx-border p-6"
-            style={{ background: 'var(--bg-card)' }}
-          >
-            <div className="flex items-center justify-between mb-5">
-              <h2 className="font-display font-semibold text-nx-text">Recent Submissions</h2>
-              <Link to="/problems" className="text-xs text-nx-cyan hover:underline flex items-center gap-1">
-                All problems <ChevronRight className="w-3 h-3" />
-              </Link>
-            </div>
-
-            {statsLoading ? (
-              <div className="space-y-3">
-                {[1,2,3].map(i => (
-                  <div key={i} className="h-12 rounded-xl bg-nx-border/30 animate-pulse" />
-                ))}
-              </div>
-            ) : recentSubs.length === 0 ? (
-              <div className="flex flex-col items-center justify-center py-12 text-center">
-                <AlertCircle className="w-8 h-8 text-nx-border mb-3" />
-                <p className="text-nx-muted text-sm">No submissions yet</p>
-                <p className="text-nx-muted/60 text-xs mt-1">Solve a problem to see your history here</p>
-                <Link
-                  to="/problems"
-                  className="mt-4 text-xs text-nx-cyan hover:underline"
-                >
-                  Browse problems →
-                </Link>
-              </div>
             ) : (
-              <div className="space-y-1">
-                {recentSubs.map((s, i) => (
-                  <div
-                    key={i}
-                    className="flex items-center justify-between py-3 border-b border-nx-border/50 last:border-0"
-                  >
-                    <div className="flex items-center gap-3">
-                      {s.status === 'Accepted'
-                        ? <CheckCircle2 className="w-4 h-4 text-green-400 flex-shrink-0" />
-                        : <XCircle className="w-4 h-4 text-red-400 flex-shrink-0" />
-                      }
-                      <div>
-                        <p className="text-nx-text text-sm font-medium">
-                          {s.problemId?.title ?? 'Unknown Problem'}
-                        </p>
-                        <p className="text-nx-muted text-xs">
-                          {s.language} {s.runtime ? `· ${s.runtime}` : ''}
-                        </p>
-                      </div>
-                    </div>
-                    <div className="text-right">
-                      <p className={`text-xs font-semibold ${
-                        s.status === 'Accepted' ? 'text-green-400' : 'text-red-400'
-                      }`}>
-                        {s.status}
-                      </p>
-                      <p className="text-nx-muted/60 text-xs">
-                        {new Date(s.createdAt).toLocaleDateString()}
-                      </p>
-                    </div>
-                  </div>
-                ))}
+              <div className="py-6 text-center text-xs text-nq-muted">
+                Submit judged problems to see live topic-wise mastery and weak areas.
               </div>
             )}
           </div>
+        </div>
 
-          {/* Right side */}
-          <div className="space-y-5">
-
-            {/* Daily Challenge */}
-            <div
-              className="rounded-2xl border border-nx-border p-5"
-              style={{ background: 'var(--bg-card)' }}
-            >
+        {/* Row: Badges + AI Mistake Memory */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          <div className="lg:col-span-5 p-6 rounded-[14px] border border-nq-border bg-nq-card flex flex-col justify-between">
+            <div>
               <div className="flex items-center justify-between mb-4">
-                <div className="flex items-center gap-2">
-                  <CalendarDays className="w-4 h-4 text-nx-cyan" />
-                  <span className="font-display font-semibold text-nx-text text-sm">Daily Challenge</span>
-                </div>
-                <div className="flex items-center gap-1 text-xs text-nx-muted">
-                  <Clock className="w-3 h-3" />
-                  {timeLeft}
-                </div>
+                <h2 className="text-sm font-bold flex items-center gap-2">
+                  <Trophy className="w-4 h-4 text-[#F5B942]" aria-hidden="true" />
+                  <span>Achievements</span>
+                </h2>
+                <Link to="/badges" className="text-xs font-semibold text-nq-accent-text hover:underline inline-flex items-center gap-1">
+                  <span>Gallery ({stats.badges?.length || 0})</span>
+                  <ArrowRight className="w-3 h-3" aria-hidden="true" />
+                </Link>
               </div>
-
-              {dailyLoading ? (
-                <div className="space-y-2 animate-pulse">
-                  <div className="h-4 bg-nx-border/30 rounded w-3/4" />
-                  <div className="h-3 bg-nx-border/30 rounded w-1/2" />
+              {stats.badges?.length > 0 ? (
+                <div className="grid grid-cols-2 gap-3">
+                  {stats.badges.slice(0, 4).map((b) => (
+                    <div key={b.id} className="p-3 rounded-[12px] border border-nq-border bg-nq-surface flex items-center gap-2.5">
+                      <BadgeArtwork id={b.id} unlocked size={36} className="shrink-0" />
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold truncate">{b.name}</p>
+                        <p className="text-[10px] text-nq-muted truncate">{b.description}</p>
+                      </div>
+                    </div>
+                  ))}
                 </div>
-              ) : daily ? (
-                <>
-                  <span className={`text-xs font-semibold px-2 py-0.5 rounded-full border ${diffStyle[daily.difficulty]}`}>
-                    {daily.difficulty}
-                  </span>
-                  <h3 className="text-nx-text font-semibold text-sm mt-2 mb-1">{daily.title}</h3>
-                  <p className="text-nx-muted text-xs leading-relaxed line-clamp-2 mb-4">
-                    {daily.description}
-                  </p>
-                  <button
-                    onClick={() => navigate(`/problems/${daily._id}`)}
-                    className="w-full py-2 rounded-xl text-sm font-semibold transition-opacity hover:opacity-90"
-                    style={{ background: 'linear-gradient(135deg, #22D3EE, #38bdf8)', color: '#090D14' }}
-                  >
-                    Solve Now
-                  </button>
-                </>
               ) : (
-                <p className="text-nx-muted text-xs">
-                  Could not load — ensure backend is running on port 5000.
-                </p>
+                <div className="flex items-center gap-4 py-4">
+                  <BadgeArtwork id="first_solve" unlocked={false} size={48} className="shrink-0" />
+                  <div>
+                    <p className="text-xs font-semibold text-nq-text">No badges unlocked yet</p>
+                    <p className="text-[11px] text-nq-muted mt-0.5">Solve your first verified problem to unlock First Blood.</p>
+                  </div>
+                </div>
               )}
             </div>
-
-            {/* Streak card */}
-            <div
-              className="rounded-2xl border border-nx-border p-5"
-              style={{ background: 'var(--bg-card)' }}
-            >
-              <div className="flex items-center gap-2 mb-3">
-                <Flame className="w-4 h-4 text-orange-400" />
-                <span className="font-display font-semibold text-nx-text text-sm">Streak</span>
-              </div>
-              <p className="font-display font-bold text-4xl text-orange-400">
-                {statsLoading ? '—' : (realStats?.streak ?? 0)}
-              </p>
-              <p className="text-nx-muted text-xs mt-1">consecutive days</p>
-              {!statsLoading && !realStats && (
-                <p className="text-nx-muted/60 text-xs mt-2">
-                  Connect to MongoDB to track your streak
-                </p>
-              )}
+            <div className="mt-4 pt-3 border-t border-nq-border flex items-center justify-between text-xs text-nq-muted">
+              <span className="inline-flex items-center gap-1.5">
+                <Bookmark className="w-3.5 h-3.5 text-nq-accent-text" aria-hidden="true" />
+                <span>{stats.bookmarks || 0} saved bookmarks</span>
+              </span>
+              <Link to="/bookmarks" className="font-semibold text-nq-accent-text hover:underline">Manage →</Link>
             </div>
           </div>
+
+          <div className="lg:col-span-7 p-6 rounded-[14px] border border-nq-border bg-nq-card">
+            <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+              <h2 className="text-sm font-bold flex items-center gap-2">
+                <Brain className="w-4 h-4 text-nq-secondary" aria-hidden="true" />
+                <span>AI Mistake Memory</span>
+              </h2>
+              <button
+                type="button"
+                onClick={analyzeMistakes}
+                disabled={analyzing}
+                className="px-3 py-1.5 text-[11px] font-bold rounded-[10px] border border-nq-border bg-nq-surface text-nq-text hover:border-nq-border-strong transition-colors disabled:opacity-50 inline-flex items-center gap-1.5"
+              >
+                {analyzing ? <RefreshCw className="w-3.5 h-3.5 animate-spin" aria-hidden="true" /> : <TrendingDown className="w-3.5 h-3.5 text-nq-secondary" aria-hidden="true" />}
+                <span>{mistakes.length > 0 ? 'Re-scan History' : 'Analyze Mistakes'}</span>
+              </button>
+            </div>
+
+            {mistakesLoading ? (
+              <div className="animate-pulse space-y-2.5">
+                <div className="h-14 bg-nq-surface rounded-[12px]" />
+                <div className="h-14 bg-nq-surface rounded-[12px]" />
+              </div>
+            ) : mistakesError ? (
+              <div className="flex items-start gap-2 rounded-[12px] border border-rose-200 bg-rose-50 p-3.5 text-xs text-rose-800 dark:border-rose-500/30 dark:bg-rose-900/20 dark:text-rose-300">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+                <span>{mistakesError}</span>
+              </div>
+            ) : mistakes.length > 0 ? (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {mistakes.slice(0, 4).map((m) => (
+                  <div key={m._id || m.pattern} className="p-3.5 rounded-[12px] border border-nq-border bg-nq-surface space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-xs font-bold text-nq-text leading-snug">{m.pattern}</p>
+                      <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200 dark:bg-rose-500/15 dark:text-rose-300 dark:border-rose-500/30 shrink-0">
+                        ×{m.count}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-nq-muted line-clamp-3">{m.aiInsight || 'No insight recorded yet.'}</p>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="py-5 text-center text-xs text-nq-muted">
+                {recentSubs.length >= 3
+                  ? 'Click "Analyze Mistakes" to detect recurring algorithmic blind spots.'
+                  : 'Submit at least 3 solutions to unlock AI Mistake Memory.'}
+              </div>
+            )}
+          </div>
         </div>
+
+        {/* Recent Submissions */}
+        <section className="p-6 rounded-[14px] border border-nq-border bg-nq-card">
+          <div className="flex items-center justify-between mb-4">
+            <h2 className="text-sm font-bold flex items-center gap-2">
+              <Code2 className="w-4 h-4 text-nq-accent-text" aria-hidden="true" />
+              <span>Recent Submissions</span>
+            </h2>
+            <span className="text-xs text-nq-muted font-mono">{recentSubs.length} shown</span>
+          </div>
+
+          {recentSubs.length > 0 ? (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr className="border-b border-nq-border text-nq-subtle">
+                    <th scope="col" className="pb-2.5 font-semibold">Problem</th>
+                    <th scope="col" className="pb-2.5 font-semibold">Verdict</th>
+                    <th scope="col" className="pb-2.5 font-semibold">Lang</th>
+                    <th scope="col" className="pb-2.5 font-semibold">Runtime</th>
+                    <th scope="col" className="pb-2.5 font-semibold text-right">Date</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-nq-border">
+                  {recentSubs.slice(0, 10).map((sub, i) => (
+                    <tr key={sub._id || i} className="hover:bg-nq-elevated/60 transition-colors">
+                      <td className="py-3 font-semibold">
+                        <Link to={`/problems/${sub.problemId?._id || sub.problemId}`} className="hover:text-nq-accent-text">
+                          {sub.problemId?.title || sub.problemTitle || 'DSA Problem'}
+                        </Link>
+                      </td>
+                      <td className="py-3">
+                        <span className={`px-2 py-0.5 rounded font-semibold text-[11px] border ${VERDICT_STYLES[sub.status] || 'text-slate-400 bg-slate-400/10 border-slate-400/30'}`}>
+                          {sub.status || 'Unknown'}
+                        </span>
+                      </td>
+                      <td className="py-3"><LanguagePill language={sub.language} /></td>
+                      <td className="py-3 text-nq-accent-text font-mono tabular-nums">{sub.runtime || '—'}</td>
+                      <td className="py-3 text-nq-subtle text-right tabular-nums">
+                        {sub.createdAt ? new Date(sub.createdAt).toLocaleDateString() : '—'}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <div className="flex flex-col items-center justify-center py-8 text-center">
+              <EmptyStateArt variant="subs" className="w-20 h-20 mb-2" />
+              <p className="text-xs text-nq-muted">No submissions recorded yet.</p>
+              <Link
+                to="/problems?judgeable=true"
+                className="mt-3 px-4 py-2 text-xs font-bold bg-cyan-700 text-white hover:bg-cyan-800 dark:bg-[#22D3EE] dark:text-[#0B1017] rounded-[10px]"
+              >
+                Solve Your First Problem
+              </Link>
+            </div>
+          )}
+        </section>
       </div>
     </div>
   )

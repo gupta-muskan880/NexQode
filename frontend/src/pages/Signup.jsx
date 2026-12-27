@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
-import { Code2, Eye, EyeOff } from 'lucide-react'
+import { User, Mail, Lock, ArrowRight, AlertCircle, CheckCircle2 } from 'lucide-react'
+import NexQodeLogo from '../components/NexQodeLogo'
 
 export default function Signup() {
   const navigate = useNavigate()
@@ -9,7 +10,6 @@ export default function Signup() {
   const [form, setForm] = useState({ username: '', email: '', password: '' })
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
-  const [showPass, setShowPass] = useState(false)
 
   const handleSubmit = async (e) => {
     e.preventDefault()
@@ -19,103 +19,133 @@ export default function Signup() {
       await signup(form.username, form.email, form.password)
       navigate('/')
     } catch (err) {
-      setError(err.response?.data?.message || 'Signup failed. Try again.')
+      setError(err.response?.data?.message || 'Signup failed. Please try a different username or email.')
     } finally {
       setLoading(false)
     }
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center px-4 bg-nx-bg" >
-      <div className="w-full max-w-sm">
-
-        {/* Logo */}
+    <div className="min-h-screen flex items-center justify-center px-4 sm:px-6 py-12 bg-nq-bg text-nq-text">
+      <div className="w-full max-w-md">
         <div className="text-center mb-8">
-          <Link to="/" className="inline-flex flex-col items-center gap-3">
-            <div className="w-11 h-11 rounded-xl bg-nx-cyan/10 border border-nx-cyan/30 flex items-center justify-center">
-              <Code2 className="w-5 h-5 text-nx-cyan" />
-            </div>
-            <span className="font-display font-semibold text-xl tracking-tight">
-              <span className="text-nx-text">Nex</span>
-              <span className="text-nx-cyan">Qode</span>
-            </span>
+          <Link to="/" className="inline-flex items-center mb-5">
+            <NexQodeLogo size="lg" />
           </Link>
-          <p className="text-nx-muted text-sm mt-2">Create your free account</p>
+          <h1 className="text-2xl font-extrabold tracking-tight">Create Free Account</h1>
+          <p className="text-xs mt-1.5 text-nq-muted">
+            Track solved DSA problems, save notes, and rehearse with AI mock interviews
+          </p>
         </div>
 
-        {/* Card */}
-        <div className="rounded-2xl border border-nx-border p-6" style={{ background: 'var(--bg-card)' }}>
+        <div className="p-7 sm:p-8 rounded-2xl border border-nq-border bg-nq-card shadow-xl">
           {error && (
-            <div className="bg-red-500/10 border border-red-500/30 text-red-400 text-sm rounded-xl px-4 py-2.5 mb-5">
-              {error}
+            <div
+              role="alert"
+              className="bg-rose-50 border border-rose-200 text-rose-800 dark:bg-rose-500/10 dark:border-rose-500/30 dark:text-rose-400 text-xs rounded-xl px-4 py-3 mb-5 flex items-start gap-2.5"
+            >
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+              <span>{error}</span>
             </div>
           )}
 
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
-              <label className="block text-xs font-medium text-nx-muted mb-1.5">Username</label>
-              <input
-                type="text"
-                required
-                placeholder="yourname"
-                value={form.username}
-                onChange={e => setForm({ ...form, username: e.target.value })}
-                className="w-full rounded-xl px-4 py-2.5 text-sm text-nx-text placeholder-nx-muted/50 border border-nx-border focus:outline-none focus:border-nx-cyan/60 transition-colors"
-                style={{ background: 'var(--bg-primary)' }}
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-nx-muted mb-1.5">Email</label>
-              <input
-                type="email"
-                required
-                placeholder="you@example.com"
-                value={form.email}
-                onChange={e => setForm({ ...form, email: e.target.value })}
-                className="w-full rounded-xl px-4 py-2.5 text-sm text-nx-text placeholder-nx-muted/50 border border-nx-border focus:outline-none focus:border-nx-cyan/60 transition-colors"
-                style={{ background: 'var(--bg-primary)' }}
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-nx-muted mb-1.5">Password</label>
+              <label htmlFor="signup-username" className="text-xs font-semibold mb-1.5 block text-nq-text">
+                Username
+              </label>
               <div className="relative">
+                <User className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-nq-subtle" aria-hidden="true" />
                 <input
-                  type={showPass ? 'text' : 'password'}
+                  id="signup-username"
+                  type="text"
+                  autoComplete="username"
+                  required
+                  placeholder="e.g. AlgoMaster"
+                  value={form.username}
+                  onChange={(e) => setForm({ ...form, username: e.target.value })}
+                  className="w-full pl-10 pr-4 py-2.5 rounded-lg text-sm border border-nq-border bg-nq-input text-nq-text placeholder-nq-subtle focus:outline-none focus:border-[#22D3EE]"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label htmlFor="signup-email" className="text-xs font-semibold mb-1.5 block text-nq-text">
+                Email Address
+              </label>
+              <div className="relative">
+                <Mail className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-nq-subtle" aria-hidden="true" />
+                <input
+                  id="signup-email"
+                  type="email"
+                  autoComplete="email"
+                  required
+                  placeholder="you@example.com"
+                  value={form.email}
+                  onChange={(e) => setForm({ ...form, email: e.target.value })}
+                  className="w-full pl-10 pr-4 py-2.5 rounded-lg text-sm border border-nq-border bg-nq-input text-nq-text placeholder-nq-subtle focus:outline-none focus:border-[#22D3EE]"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label htmlFor="signup-password" className="text-xs font-semibold mb-1.5 block text-nq-text">
+                Password
+              </label>
+              <div className="relative">
+                <Lock className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-nq-subtle" aria-hidden="true" />
+                <input
+                  id="signup-password"
+                  type="password"
+                  autoComplete="new-password"
                   required
                   placeholder="••••••••"
                   value={form.password}
-                  onChange={e => setForm({ ...form, password: e.target.value })}
-                  className="w-full rounded-xl px-4 py-2.5 pr-10 text-sm text-nx-text placeholder-nx-muted/50 border border-nx-border focus:outline-none focus:border-nx-cyan/60 transition-colors"
-                  style={{ background: 'var(--bg-primary)' }}
+                  onChange={(e) => setForm({ ...form, password: e.target.value })}
+                  className="w-full pl-10 pr-4 py-2.5 rounded-lg text-sm border border-nq-border bg-nq-input text-nq-text placeholder-nq-subtle focus:outline-none focus:border-[#22D3EE]"
                 />
-                <button
-                  type="button"
-                  onClick={() => setShowPass(v => !v)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-nx-muted hover:text-nx-text transition-colors"
-                >
-                  {showPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                </button>
               </div>
             </div>
 
             <button
               type="submit"
               disabled={loading}
-              className="w-full py-2.5 rounded-xl text-sm font-semibold transition-opacity hover:opacity-90 disabled:opacity-50 mt-2"
-              style={{ background: 'linear-gradient(135deg, #22D3EE, #38bdf8)', color: '#090D14' }}
+              className="w-full mt-2 inline-flex items-center justify-center gap-2 py-3 px-4 rounded-lg bg-cyan-700 text-white hover:bg-cyan-800 dark:bg-[#22D3EE] dark:text-[#0B1017] dark:hover:bg-[#38BDF8] font-bold text-sm transition-colors disabled:opacity-50"
             >
-              {loading ? 'Creating account…' : 'Create Account'}
+              {loading ? (
+                <span className="w-5 h-5 border-2 border-white dark:border-[#0B1017] border-t-transparent rounded-full animate-spin" />
+              ) : (
+                <>
+                  <span>Create Account</span>
+                  <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                </>
+              )}
             </button>
           </form>
 
-          <p className="text-center text-sm text-nx-muted mt-5">
-            Already have an account?{' '}
-            <Link to="/login" className="text-nx-cyan hover:underline font-medium">
-              Sign in
-            </Link>
-          </p>
+          <div className="mt-6 pt-5 border-t border-nq-border text-center">
+            <p className="text-xs text-nq-muted">
+              Already have an account?{' '}
+              <Link to="/login" className="text-nq-accent-text font-bold hover:underline">
+                Sign In
+              </Link>
+            </p>
+          </div>
+        </div>
+
+        <div className="mt-5 grid grid-cols-3 gap-2 text-center">
+          <div className="flex items-center justify-center gap-1 text-[11px] text-nq-muted">
+            <CheckCircle2 className="w-3.5 h-3.5 text-nq-accent-text" aria-hidden="true" />
+            <span>AI Mentor</span>
+          </div>
+          <div className="flex items-center justify-center gap-1 text-[11px] text-nq-muted">
+            <CheckCircle2 className="w-3.5 h-3.5 text-nq-accent-text" aria-hidden="true" />
+            <span>Mock Interviews</span>
+          </div>
+          <div className="flex items-center justify-center gap-1 text-[11px] text-nq-muted">
+            <CheckCircle2 className="w-3.5 h-3.5 text-nq-accent-text" aria-hidden="true" />
+            <span>Free Access</span>
+          </div>
         </div>
       </div>
     </div>

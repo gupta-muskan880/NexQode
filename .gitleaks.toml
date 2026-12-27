@@ -1,0 +1,15 @@
+title = "NexQode Gitleaks Config"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Allowlist synthetic test-only JWT_SECRET literals in already-pushed commits b377081 and 061351f (replaced with randomBytes in subsequent commit)"
+commits = [
+  "b3770811f3701a655652abe8e0945e98067855ec",
+  "061351f2df5b4f0bbbdb3f55327fcaf6ff21cca5",
+]
+paths = [
+  '''^backend/tests/step3DsaJudge\.test\.js$''',
+  '''^backend/tests/productionCompletion\.test\.js$''',
+]

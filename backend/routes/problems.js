@@ -1,231 +1,254 @@
-const express = require("express");
+const express = require('express');
 const router = express.Router();
-const { z } = require("zod");
-const Problem = require("../models/Problem");
-const UserData = require("../models/UserData");
-const { protect, adminOnly } = require("../middleware/auth");
+const mongoose = require('mongoose');
+const { z } = require('zod');
 
-// ── Badge definitions ──
-const BADGES = [
-  { id: "first_solve", name: "First Blood", icon: "🩸", description: "Solved your first problem!" },
-  { id: "easy_5", name: "Warm Up", icon: "🔥", description: "Solved 5 Easy problems" },
-  { id: "easy_20", name: "Easy Rider", icon: "🚀", description: "Solved 20 Easy problems" },
-  { id: "medium_5", name: "Getting Serious", icon: "💪", description: "Solved 5 Medium problems" },
-  { id: "medium_20", name: "Problem Crusher", icon: "⚡", description: "Solved 20 Medium problems" },
-  { id: "hard_1", name: "Hard Mode", icon: "💎", description: "Solved your first Hard problem!" },
-  { id: "hard_10", name: "Elite Coder", icon: "👑", description: "Solved 10 Hard problems" },
-  { id: "streak_3", name: "On Fire", icon: "🔥", description: "3 day solving streak!" },
-  { id: "streak_7", name: "Week Warrior", icon: "🗓", description: "7 day solving streak!" },
-  { id: "streak_30", name: "Monthly Master", icon: "🏆", description: "30 day solving streak!" },
-  { id: "bookmark_10", name: "Bookworm", icon: "📚", description: "Bookmarked 10 problems" },
-  { id: "total_50", name: "Half Century", icon: "🎯", description: "Solved 50 problems total!" },
-  { id: "total_100", name: "Centurion", icon: "💯", description: "Solved 100 problems total!" },
-];
+const Problem = require('../models/Problem');
+const { isDBConnected, isProdFallbackBlocked, getFallbackStore, saveFallbackStore } = require('../db');
+const { protect, adminOnly } = require('./auth');
+const { sanitizeProblem, escapeRegex, isValidObjectId } = require('../utils/sanitize');
+const { hasValidTestCases } = require('../utils/judging');
 
-async function checkAndAwardBadges(userData) {
-  const earned = userData.badges.map(b => b.id);
-  const newBadges = [];
-  const solved = userData.solvedProblems.length;
+const createProblemSchema = z.object({
+  title: z.string().trim().min(2).max(200),
+  slug: z.string().trim().max(120).optional(),
+  canonicalProblemId: z.string().trim().max(60).optional(),
+  description: z.string().trim().min(5).max(15000),
+  difficulty: z.enum(['Easy', 'Medium', 'Hard']),
+  tags: z.array(z.string().trim().max(60)).max(15).optional().default([]),
+  patterns: z.array(z.string().trim().max(80)).max(15).optional(),
+  companies: z.array(z.string().trim().max(80)).max(30).optional(),
+  source: z.string().trim().max(60).optional().default('NexQode'),
+  inputFormat: z.string().max(4000).optional(),
+  outputFormat: z.string().max(4000).optional(),
+  judgeFormat: z.enum(['stdin_stdout', 'function_harness']).optional(),
+  comparisonMode: z.enum(['exact', 'tokens', 'float', 'unordered_lines']).optional(),
+  timeLimitMs: z.number().int().min(500).max(5000).optional(),
+  memoryLimitKb: z.number().int().min(16000).max(128000).optional(),
+  constraints: z.union([z.string().max(4000), z.array(z.string().max(500)).max(50)]).optional(),
+  hints: z.array(z.string().max(1000)).max(10).optional(),
+  timeComplexity: z.string().max(60).optional(),
+  spaceComplexity: z.string().max(60).optional(),
+  examples: z.array(z.any()).max(20).optional(),
+  sampleTestCases: z.array(z.any()).max(20).optional(),
+  hiddenTestCases: z.array(z.any()).max(100).optional(),
+  testCases: z.array(z.any()).max(100).optional(),
+  starterCode: z.record(z.string(), z.string().max(10000)).optional(),
+}).strict();
 
-  const checks = [
-    { id: "first_solve", condition: solved >= 1 },
-    { id: "easy_5", condition: userData.easyCount >= 5 },
-    { id: "easy_20", condition: userData.easyCount >= 20 },
-    { id: "medium_5", condition: userData.mediumCount >= 5 },
-    { id: "medium_20", condition: userData.mediumCount >= 20 },
-    { id: "hard_1", condition: userData.hardCount >= 1 },
-    { id: "hard_10", condition: userData.hardCount >= 10 },
-    { id: "streak_3", condition: userData.streak >= 3 },
-    { id: "streak_7", condition: userData.streak >= 7 },
-    { id: "streak_30", condition: userData.streak >= 30 },
-    { id: "bookmark_10", condition: userData.bookmarks.length >= 10 },
-    { id: "total_50", condition: solved >= 50 },
-    { id: "total_100", condition: solved >= 100 },
-  ];
-
-  for (const check of checks) {
-    if (check.condition && !earned.includes(check.id)) {
-      const badge = BADGES.find(b => b.id === check.id);
-      if (badge) newBadges.push({ ...badge, earnedAt: new Date() });
-    }
-  }
-  return newBadges;
-}
-
-// GET /problems — all problems, with optional ?limit= (max 2000, or limit=all for up to 2000)
-router.get("/problems", async (req, res) => {
+// ── GET /problems — paginated list ────────────────────────────────────────────
+router.get('/', async (req, res) => {
   try {
-    const MAX_LIMIT = 2000;
-    let limitParam = req.query.limit;
-    let limit;
-    if (limitParam === undefined || limitParam === "all") {
-      limit = MAX_LIMIT;
+    if (isProdFallbackBlocked()) {
+      return res.status(503).json({ error: 'Database unavailable' });
+    }
+    const { page = 1, limit = 20, difficulty, tag, source, search, judgeable } = req.query;
+    const pageNum  = Math.max(1, parseInt(page) || 1);
+    const limitNum = limit === 'all' ? 2000 : Math.min(2000, Math.max(1, parseInt(limit) || 20));
+    const skip     = (pageNum - 1) * limitNum;
+
+    if (isDBConnected()) {
+      const filter = {};
+      if (search && typeof search === 'string') {
+        filter.title = { $regex: escapeRegex(search.trim()), $options: 'i' };
+      }
+      if (difficulty && difficulty !== 'All') filter.difficulty = difficulty;
+      if (tag        && tag        !== 'All') filter.tags       = { $in: [tag] };
+      if (source     && source     !== 'All') filter.source     = source;
+      if (judgeable === 'true') filter['testCases.0'] = { $exists: true };
+
+      // Keep testCases.isHidden in projection so sanitizeProblem filters out hidden tests accurately!
+      const [problems, total] = await Promise.all([
+        Problem.find(filter, { solution: 0, solutions: 0, hiddenTestCases: 0, referenceSolution: 0 })
+          .sort({ createdAt: 1 }).skip(skip).limit(limitNum).lean(),
+        Problem.countDocuments(filter),
+      ]);
+      const sanitized = problems.map(sanitizeProblem);
+      if (judgeable === 'true') {
+        const onlyValid = sanitized.filter((p) => p.judgeAvailable);
+        return res.json({ problems: onlyValid, total: onlyValid.length, page: pageNum, pages: Math.ceil(onlyValid.length / limitNum) });
+      }
+      return res.json({ problems: sanitized, total, page: pageNum, pages: Math.ceil(total / limitNum) });
+    }
+
+    // Fallback: in-memory filter + slice
+    const store = getFallbackStore();
+    let result = store.problems || [];
+    if (search)     result = result.filter(p => p.title?.toLowerCase().includes(search.toLowerCase()));
+    if (difficulty && difficulty !== 'All') result = result.filter(p => p.difficulty === difficulty);
+    if (tag        && tag        !== 'All') result = result.filter(p => p.tags?.includes(tag));
+    if (source     && source     !== 'All') result = result.filter(p => p.source?.toLowerCase() === source.toLowerCase());
+    if (judgeable === 'true') result = result.filter(p => hasValidTestCases(p.testCases));
+    const total = result.length;
+    const paged = result.slice(skip, skip + limitNum).map(sanitizeProblem);
+    res.json({ problems: paged, total, page: pageNum, pages: Math.ceil(total / limitNum) });
+  } catch (err) {
+    res.status(500).json({ error: 'Error fetching problems' });
+  }
+});
+
+// ── GET /problems/summary ─────────────────────────────────────────────────────
+router.get('/summary', async (req, res) => {
+  try {
+    let list = [];
+    if (isDBConnected()) {
+      // Only fetch public metadata — no solutions, no hidden test cases
+      list = await Problem.find({}, 'title difficulty tags source timeComplexity spaceComplexity')
+        .sort({ createdAt: 1 })
+        .lean();
     } else {
-      const parsed = parseInt(limitParam, 10);
-      limit = isNaN(parsed) || parsed < 1 ? 20 : Math.min(parsed, MAX_LIMIT);
+      const store = getFallbackStore();
+      list = (store.problems || []).map(p => ({
+        _id: p._id,
+        title: p.title,
+        difficulty: p.difficulty,
+        tags: p.tags || [],
+        source: p.source || 'LeetCode',
+        timeComplexity: p.timeComplexity || 'O(n)',
+        spaceComplexity: p.spaceComplexity || 'O(1)',
+      }));
     }
-    const problems = await Problem.find().select("-hiddenTestCases").limit(limit);
-    res.json(problems);
-  } catch (err) {
-    console.error("GET /problems error:", err.message);
-    res.status(500).json({ error: "Error fetching problems" });
-  }
-});
 
-// GET /problems/search
-router.get("/problems/search", async (req, res) => {
-  try {
-    const { q = "", difficulty, tag, source } = req.query;
-    const filter = {};
-    if (q) filter.title = { $regex: q, $options: "i" };
-    if (difficulty && difficulty !== "All") filter.difficulty = difficulty;
-    if (tag) filter.tags = { $in: [tag] };
-    if (source) filter.source = source;
-    const problems = await Problem.find(filter).select("-hiddenTestCases").limit(100);
-    res.json(problems);
-  } catch {
-    res.status(500).json({ error: "Error searching problems" });
-  }
-});
+    const difficultyCounts = { Easy: 0, Medium: 0, Hard: 0 };
+    const tagCounts = {};
+    const sourceCounts = {};
 
-// GET /problems/:id — single problem (never expose hidden test cases)
-router.get("/problems/:id", async (req, res) => {
-  try {
-    const problem = await Problem.findById(req.params.id).select("-hiddenTestCases");
-    if (!problem) return res.status(404).json({ error: "Problem not found" });
-    res.json(problem);
-  } catch {
-    res.status(500).json({ error: "Error fetching problem" });
-  }
-});
-
-// POST /problems — admin only
-router.post("/problems", protect, adminOnly, async (req, res) => {
-  try {
-    const problem = new Problem(req.body);
-    await problem.save();
-    res.status(201).json(problem);
-  } catch (err) {
-    res.status(500).json({ error: "Error creating problem", details: err.message });
-  }
-});
-
-// ── User data routes ──
-
-// POST /user/bookmark/:problemId
-router.post("/user/bookmark/:problemId", protect, async (req, res) => {
-  try {
-    const userId = req.user.id;
-    const { problemId } = req.params;
-    let userData = await UserData.findOne({ userId });
-    if (!userData) userData = new UserData({ userId });
-    const idx = userData.bookmarks.indexOf(problemId);
-    if (idx === -1) userData.bookmarks.push(problemId);
-    else userData.bookmarks.splice(idx, 1);
-    const newBadges = await checkAndAwardBadges(userData);
-    userData.badges.push(...newBadges);
-    await userData.save();
-    res.json({ bookmarks: userData.bookmarks, newBadges });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-// GET /user/bookmarks
-router.get("/user/bookmarks", protect, async (req, res) => {
-  try {
-    const userData = await UserData.findOne({ userId: req.user.id }).populate("bookmarks");
-    res.json(userData?.bookmarks || []);
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-// POST /user/note/:problemId
-router.post("/user/note/:problemId", protect, async (req, res) => {
-  try {
-    const userId = req.user.id;
-    const { problemId } = req.params;
-    const { note } = req.body;
-    if (typeof note !== "string") return res.status(400).json({ error: "Note must be a string" });
-    let userData = await UserData.findOne({ userId });
-    if (!userData) userData = new UserData({ userId });
-    const existing = userData.notes.find(n => n.problemId.toString() === problemId);
-    if (existing) { existing.note = note; existing.updatedAt = new Date(); }
-    else userData.notes.push({ problemId, note });
-    await userData.save();
-    res.json({ success: true });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-// GET /user/note/:problemId
-router.get("/user/note/:problemId", protect, async (req, res) => {
-  try {
-    const userData = await UserData.findOne({ userId: req.user.id });
-    const note = userData?.notes.find(n => n.problemId.toString() === req.params.problemId);
-    res.json({ note: note?.note || "" });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-// POST /user/solve/:problemId
-router.post("/user/solve/:problemId", protect, async (req, res) => {
-  try {
-    const userId = req.user.id;
-    const { problemId } = req.params;
-    let userData = await UserData.findOne({ userId });
-    if (!userData) userData = new UserData({ userId });
-    if (!userData.solvedProblems.includes(problemId)) {
-      userData.solvedProblems.push(problemId);
+    for (const p of list) {
+      if (difficultyCounts[p.difficulty] !== undefined) {
+        difficultyCounts[p.difficulty]++;
+      }
+      for (const tag of p.tags || []) {
+        tagCounts[tag] = (tagCounts[tag] || 0) + 1;
+      }
+      const src = p.source || 'LeetCode';
+      sourceCounts[src] = (sourceCounts[src] || 0) + 1;
     }
-    const today = new Date(); today.setHours(0, 0, 0, 0);
-    const last = userData.lastSolvedDate ? new Date(userData.lastSolvedDate) : null;
-    if (last) last.setHours(0, 0, 0, 0);
-    const diff = last ? (today - last) / (1000 * 60 * 60 * 24) : null;
-    if (!last || diff > 1) userData.streak = 1;
-    else if (diff === 1) userData.streak += 1;
-    userData.lastSolvedDate = new Date();
-    const allSolved = await Problem.find({ _id: { $in: userData.solvedProblems } });
-    userData.easyCount = allSolved.filter(p => p.difficulty === "Easy").length;
-    userData.mediumCount = allSolved.filter(p => p.difficulty === "Medium").length;
-    userData.hardCount = allSolved.filter(p => p.difficulty === "Hard").length;
-    const newBadges = await checkAndAwardBadges(userData);
-    userData.badges.push(...newBadges);
-    await userData.save();
-    res.json({ solved: userData.solvedProblems.length, streak: userData.streak, newBadges, badges: userData.badges });
+
+    const preferredTitles = [
+      'Two Sum', 'Valid Anagram', 'Maximum Subarray',
+      'Group Anagrams', 'Binary Search', 'Merge Intervals',
+      'Course Schedule', 'Coin Change',
+    ];
+    const picked = [];
+    const pickedIds = new Set();
+
+    for (const title of preferredTitles) {
+      const match = list.find(p => p.title?.toLowerCase() === title.toLowerCase());
+      if (match && !pickedIds.has(String(match._id))) {
+        picked.push(match);
+        pickedIds.add(String(match._id));
+      }
+    }
+    for (const p of list) {
+      if (picked.length >= 8) break;
+      if (!pickedIds.has(String(p._id))) {
+        picked.push(p);
+        pickedIds.add(String(p._id));
+      }
+    }
+
+    res.set('Cache-Control', 'public, max-age=60');
+    res.json({ total: list.length, difficultyCounts, tagCounts, sourceCounts, popularProblems: picked });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: 'Error building problem summary' });
   }
 });
 
-// GET /user/badges
-router.get("/user/badges", protect, async (req, res) => {
+// ── GET /problems/search ──────────────────────────────────────────────────────
+router.get('/search', async (req, res) => {
   try {
-    const userData = await UserData.findOne({ userId: req.user.id });
-    res.json({ badges: userData?.badges || [], allBadges: BADGES });
+    if (isProdFallbackBlocked()) {
+      return res.status(503).json({ error: 'Database unavailable' });
+    }
+    const { q = '', difficulty, tag, source } = req.query;
+    if (isDBConnected()) {
+      const filter = {};
+      if (q && typeof q === 'string') {
+        filter.title = { $regex: escapeRegex(q.trim()), $options: 'i' };
+      }
+      if (difficulty && difficulty !== 'All') filter.difficulty = difficulty;
+      if (tag && tag !== 'All') filter.tags = { $in: [tag] };
+      if (source && source !== 'All') filter.source = source;
+      const problems = await Problem.find(filter, { solution: 0, solutions: 0, hiddenTestCases: 0, referenceSolution: 0 }).limit(100).lean();
+      return res.json(problems.map(sanitizeProblem));
+    }
+
+    const store = getFallbackStore();
+    let result = store.problems || [];
+    const lower = String(q).toLowerCase();
+    if (q) result = result.filter(p => p.title.toLowerCase().includes(lower) || p.description?.toLowerCase().includes(lower));
+    if (difficulty && difficulty !== 'All') result = result.filter(p => p.difficulty === difficulty);
+    if (tag && tag !== 'All') result = result.filter(p => p.tags?.includes(tag));
+    if (source && source !== 'All') result = result.filter(p => p.source === source);
+    res.json(result.slice(0, 100).map(sanitizeProblem));
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: 'Search failed' });
   }
 });
 
-// GET /user/stats
-router.get("/user/stats", protect, async (req, res) => {
+// ── GET /problems/:id — single problem (public, solutions & hidden tests stripped) ─
+router.get('/:id', async (req, res) => {
   try {
-    const userData = await UserData.findOne({ userId: req.user.id });
-    res.json({
-      solved:      userData?.solvedProblems?.length || 0,
-      streak:      userData?.streak || 0,
-      badges:      userData?.badges || [],
-      bookmarks:   userData?.bookmarks?.length || 0,
-      easyCount:   userData?.easyCount || 0,
-      mediumCount: userData?.mediumCount || 0,
-      hardCount:   userData?.hardCount || 0,
-    });
+    if (isProdFallbackBlocked()) {
+      return res.status(503).json({ error: 'Database unavailable' });
+    }
+    const { id } = req.params;
+    const projection = { solution: 0, solutions: 0, hiddenTestCases: 0, referenceSolution: 0 };
+    if (isDBConnected()) {
+      let problem = null;
+      if (isValidObjectId(id)) {
+        problem = await Problem.findById(id, projection).lean();
+      }
+      if (!problem && typeof id === 'string' && id.trim()) {
+        const key = id.trim();
+        problem = await Problem.findOne({ $or: [{ slug: key }, { canonicalProblemId: key }] }, projection).lean();
+      }
+      if (!problem) return res.status(404).json({ message: 'Problem not found' });
+      return res.json(sanitizeProblem(problem));
+    }
+    const store = getFallbackStore();
+    const keyLower = String(id || '').toLowerCase();
+    const problem = (store.problems || []).find(
+      p =>
+        String(p._id) === String(id) ||
+        (p.slug && p.slug.toLowerCase() === keyLower) ||
+        (p.canonicalProblemId && p.canonicalProblemId.toLowerCase() === keyLower) ||
+        p.title?.toLowerCase() === keyLower
+    );
+    if (!problem) return res.status(404).json({ message: 'Problem not found' });
+    res.json(sanitizeProblem(problem));
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: 'Error fetching problem' });
+  }
+});
+
+// ── POST /problems — admin only create ────────────────────────────────────────
+router.post('/', protect, adminOnly, async (req, res) => {
+  try {
+    if (isProdFallbackBlocked()) {
+      return res.status(503).json({ error: 'Database unavailable' });
+    }
+    const parsed = createProblemSchema.safeParse(req.body);
+    if (!parsed.success) {
+      const issues = parsed.error.issues || parsed.error.errors || [];
+      return res.status(400).json({
+        error: 'Validation failed',
+        details: issues.map((e) => ({ field: (e.path || []).join('.'), message: e.message })),
+      });
+    }
+    const data = parsed.data;
+    if (isDBConnected()) {
+      const problem = new Problem(data);
+      await problem.save();
+      return res.status(201).json(sanitizeProblem(problem));
+    }
+    const store = getFallbackStore();
+    const newProb = { ...data, _id: 'prob_' + (store.problems.length + 1), createdAt: new Date().toISOString() };
+    store.problems.push(newProb);
+    saveFallbackStore();
+    res.status(201).json(sanitizeProblem(newProb));
+  } catch (err) {
+    res.status(500).json({ error: 'Error creating problem' });
   }
 });
 

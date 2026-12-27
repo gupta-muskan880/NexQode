@@ -6,8 +6,13 @@
   "scripts": {
     "start": "node index.js",
     "dev": "nodemon index.js",
-    "test": "node --test tests/security.test.js",
-    "test:phase1": "node --test tests/phase1.test.js"
+    "lint": "node scripts/lintCheck.js",
+    "test": "node --test tests/messageAuth.test.js tests/codingProfile.test.js tests/units.test.js tests/judging.test.js tests/judgingSecurity.test.js tests/platformUpgrade.test.js tests/allLabsAndAuth.test.js tests/nexqode3.test.js tests/securityAudit.test.js tests/step3DsaJudge.test.js tests/productionCompletion.test.js tests/achievements.test.js",
+    "test:mongo": "node --test --test-force-exit tests/authSessions.mongo.test.js"
+  },
+  "devDependencies": {
+    "nodemon": "^3.1.14",
+    "supertest": "^7.3.2"
   },
   "keywords": [],
   "author": "",
@@ -19,6 +24,7 @@
     "cors": "^2.8.6",
     "dotenv": "^17.4.2",
     "express": "^5.2.1",
+    "express-mongo-sanitize": "^2.2.0",
     "express-rate-limit": "^8.7.5",
     "groq-sdk": "^1.1.2",
     "helmet": "^8.3.0",

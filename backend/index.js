@@ -1,181 +1,269 @@
-/**
- * NexQode API — composition root
- *
- * All routes live in ./routes, execution logic in ./services, auth in ./middleware.
- * Endpoints preserved from the original monolith (all paths unchanged):
- *   /signup /login /logout /me /admin/users
- *   /problems /problems/search /daily-challenge
- *   /user/* (bookmark, note, solve, badges, stats)
- *   /ai/chat /ai/interview
- *   /api/execute /api/submit /api/submission /api/submissions/me
- *   /api/analytics /api/leaderboard /api/message*
- */
-const express = require("express");
-const mongoose = require("mongoose");
-const cors = require("cors");
-const helmet = require("helmet");
-const rateLimit = require("express-rate-limit");
-require("dotenv").config();
+const express = require('express');
+const path = require('path');
+const fs = require('fs');
+const cors = require('cors');
+const helmet = require('helmet');
+const mongoSanitize = require('express-mongo-sanitize');
+require('dotenv').config();
 
-// Refuse to start in production without a real JWT_SECRET
-const KNOWN_WEAK_SECRETS = ['secret', 'mysecret', 'changeme', 'dev_secret', 'jwt_secret', 'password', '12345'];
-if (process.env.NODE_ENV === 'production') {
-  if (!process.env.JWT_SECRET) {
-    console.error('FATAL: JWT_SECRET environment variable is not set. Refusing to start in production.');
-    process.exit(1);
-  }
-  if (KNOWN_WEAK_SECRETS.includes((process.env.JWT_SECRET || '').toLowerCase())) {
-    console.error('FATAL: JWT_SECRET is a known weak/default value. Set a strong random secret. Refusing to start in production.');
-    process.exit(1);
-  }
-}
+const { initDB, isDBConnected, isProdFallbackBlocked, getFallbackStore } = require('./db');
+const Problem = require('./models/Problem');
+const { sanitizeProblem } = require('./utils/sanitize');
+const errorHandler = require('./middleware/errorHandler');
+const requestIdMiddleware = require('./middleware/requestId');
+const { authLimiter, authRecoveryLimiter, refreshLimiter, aiLimiter, executeLimiter, generalLimiter } = require('./middleware/rateLimiter');
 
 const app = express();
+const frontendDistPath = path.join(__dirname, '..', 'frontend', 'dist');
+const frontendIndexPath = path.join(frontendDistPath, 'index.html');
+const hasFrontendBuild = () => fs.existsSync(frontendIndexPath);
 
-// ── Security middleware ──
-app.use(helmet());
-app.set("trust proxy", 1);
+// Security headers with CSP compatible with bundled SPA and Monaco Editor
+app.use(
+  helmet({
+    contentSecurityPolicy: {
+      directives: {
+        defaultSrc: ["'self'"],
+        scriptSrc: ["'self'", "'unsafe-inline'", "'unsafe-eval'", 'https://cdn.jsdelivr.net'],
+        styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com', 'https://cdn.jsdelivr.net'],
+        fontSrc: ["'self'", 'data:', 'https://fonts.gstatic.com', 'https://cdn.jsdelivr.net'],
+        imgSrc: ["'self'", 'data:', 'https:'],
+        connectSrc: ["'self'", 'https://api.github.com', 'https://codeforces.com', 'https://cdn.jsdelivr.net'],
+        workerSrc: ["'self'", 'blob:'],
+        objectSrc: ["'none'"],
+        baseUri: ["'self'"],
+        frameAncestors: ["'none'"],
+      },
+    },
+    crossOriginEmbedderPolicy: false,
+  })
+);
 
-// CORS — allow configured dev origins (fallback to localhost dev servers)
-const allowedOrigins = (process.env.CORS_ORIGINS ||
-  "http://localhost:5173,http://localhost:3000,http://localhost:3001,http://localhost:5174")
-  .split(",").map(o => o.trim());
+// Request ID and structured access logging
+app.use(requestIdMiddleware);
+
+// Strict CORS
 app.use(cors({
-  origin: (origin, cb) => {
-    if (!origin || allowedOrigins.includes(origin)) return cb(null, true);
-    cb(new Error("Not allowed by CORS"));
-  },
+  origin: process.env.ALLOWED_ORIGINS
+    ? process.env.ALLOWED_ORIGINS.split(',').map((s) => s.trim()).filter(Boolean)
+    : ['http://localhost:5173', 'http://localhost:3000', 'http://localhost:5000'],
   credentials: true,
 }));
 
-// Request body size limit — 128KB (blocks oversized payloads; code is max 64KB)
-app.use(express.json({ limit: "128kb" }));
+// Serve built frontend static assets before API rate limiting
+if (hasFrontendBuild()) {
+  app.use(express.static(frontendDistPath));
+}
 
-// Global rate limit (safety net): 100 req/min per IP
-app.use(rateLimit({
-  windowMs: 60 * 1000,
-  max: 100,
-  standardHeaders: true,
-  legacyHeaders: false,
-  validate: { xForwardedForHeader: false },
-  message: { error: "Too many requests" },
-}));
+// Body parsing with size limit to prevent huge payloads
+app.use(express.json({ limit: '50kb' }));
 
-// MongoDB connect
-mongoose.connect(process.env.MONGO_URI)
-  .then(() => {
-    console.log("MongoDB Connected");
-    require('./jobs/contestScheduler').start();
-  })
-  .catch(err => console.log("MongoDB connection failed:", err.message));
+// Mongo injection sanitization (Express 5 compatible: req.query is getter-only)
+app.use((req, res, next) => {
+  if (req.body) req.body = mongoSanitize.sanitize(req.body);
+  if (req.params) mongoSanitize.sanitize(req.params);
+  if (req.headers) mongoSanitize.sanitize(req.headers);
+  if (req.query) {
+    const sanitizedQuery = mongoSanitize.sanitize({ ...req.query });
+    Object.defineProperty(req, 'query', {
+      value: sanitizedQuery,
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    });
+  }
+  next();
+});
 
-const { protect } = require("./middleware/auth");
-const User = require("./models/User");
-const UserData = require("./models/UserData");
-const Problem = require("./models/Problem");
-const { router: executeRouter, Submission } = require("./routes/execute");
+// Serve React SPA for browser page navigations (avoids collisions on routes like /problems, /login, /signup)
+app.use((req, res, next) => {
+  if (
+    req.method === 'GET' &&
+    !req.path.startsWith('/api') &&
+    req.path !== '/health' &&
+    (req.headers.accept || '').includes('text/html') &&
+    hasFrontendBuild()
+  ) {
+    return res.sendFile(frontendIndexPath);
+  }
+  next();
+});
 
-// Test route
-app.get("/", (req, res) => res.json({ message: "NexQode API running ✅" }));
+// Global rate limiter (before routes)
+app.use(generalLimiter);
 
-// ── Route mounts ──
-app.use("/", require("./routes/auth"));
-app.use("/", require("./routes/problems"));
-app.use("/", require("./routes/ai"));
-app.use("/api", executeRouter);
-app.use("/api/message", require("./routes/messages"));
-app.use('/api/revision', require('./routes/revision').router);
-app.use('/api/placement', require('./routes/placement').router);
-app.use('/api/profile', require('./routes/profile'));
-app.use('/api/contests', require('./routes/contest'));
-app.use('/api/notifications', require('./routes/notifications'));
+// Resilient DB initialization with auto-seeding — bound to direct execution so
+// the test runner can require the app without attempting Mongo connections.
+// On Vercel serverless, initialize lazily once per cold start before handling requests.
+let serverlessDbInitPromise = null;
+if (require.main === module) {
+  initDB();
+} else if (process.env.VERCEL) {
+  app.use(async (req, res, next) => {
+    if (!serverlessDbInitPromise) {
+      serverlessDbInitPromise = initDB().catch((err) => {
+        serverlessDbInitPromise = null;
+        throw err;
+      });
+    }
+    try {
+      await serverlessDbInitPromise;
+    } catch (err) {
+      console.error('Serverless DB init error:', err.message);
+    }
+    next();
+  });
+}
 
-// ── Daily challenge ──
-app.get("/daily-challenge", async (req, res) => {
+// Mount Modular Routes — apply specific limiters before routers
+const { router: authRouter } = require('./routes/auth');
+const problemsRouter = require('./routes/problems');
+const userRouter = require('./routes/user');
+const apiRouter = require('./routes/api');
+const aiRouter = require('./routes/ai');
+const executeRouter = require('./routes/execute');
+const codingProfilesRouter = require('./routes/codingProfiles');
+const adminRouter = require('./routes/admin');
+const learningRouter = require('./routes/learning');
+const sqlRouter = require('./routes/sql');
+const labsRouter = require('./routes/labs');
+const careerRouter = require('./routes/career');
+const contestsRouter = require('./routes/contests');
+const assessmentsRouter = require('./routes/assessments');
+const systemDesignRouter = require('./routes/systemDesign');
+const roadmapsRouter = require('./routes/roadmaps');
+const interviewsRouter = require('./routes/interviews');
+
+// Auth-specific rate limiters applied to individual endpoints (root + /api aliases)
+app.use('/login', authLimiter);
+app.use('/signup', authLimiter);
+app.use('/api/login', authLimiter);
+app.use('/api/signup', authLimiter);
+app.use('/auth/forgot-password', authRecoveryLimiter);
+app.use('/auth/reset-password', authRecoveryLimiter);
+app.use('/auth/request-verification', authRecoveryLimiter);
+app.use('/auth/change-password', authRecoveryLimiter);
+app.use('/auth/account', authRecoveryLimiter);
+app.use('/auth/refresh', refreshLimiter);
+app.use('/api/auth/forgot-password', authRecoveryLimiter);
+app.use('/api/auth/reset-password', authRecoveryLimiter);
+app.use('/api/auth/request-verification', authRecoveryLimiter);
+app.use('/api/auth/change-password', authRecoveryLimiter);
+app.use('/api/auth/account', authRecoveryLimiter);
+app.use('/api/auth/refresh', refreshLimiter);
+
+// AI and execute specific limiters
+app.use('/ai', aiLimiter);
+app.use('/api/career/resume-analyze', aiLimiter);
+app.use('/api/v1/career/resume-analyze', aiLimiter);
+app.use('/api/execute', executeLimiter);
+app.use('/execute', executeLimiter);
+app.use('/api/v1/execute', executeLimiter);
+
+app.use('/', authRouter);
+app.use('/problems', problemsRouter);
+app.use('/api/problems', problemsRouter);
+app.use('/user', userRouter);
+app.use('/api', apiRouter);
+app.use('/ai', aiRouter);
+app.use('/execute', executeRouter);
+app.use('/api/coding-profiles', codingProfilesRouter);
+app.use('/api/admin', adminRouter);
+app.use('/api', authRouter);
+app.use('/api/learning', learningRouter);
+app.use('/api/sql', sqlRouter);
+app.use('/api/labs', labsRouter);
+app.use('/api/career', careerRouter);
+app.use('/api/contests', contestsRouter);
+app.use('/api/assessments', assessmentsRouter);
+app.use('/api/system-design', systemDesignRouter);
+app.use('/api/roadmaps', roadmapsRouter);
+app.use('/api/interviews', interviewsRouter);
+
+// Versioned /api/v1 adapters (backward-compatible)
+app.use('/api/v1/problems', problemsRouter);
+app.use('/api/v1/execute', executeRouter);
+app.use('/api/v1/user', userRouter);
+app.use('/api/v1/coding-profiles', codingProfilesRouter);
+app.use('/api/v1/admin', adminRouter);
+app.use('/api/v1/learning', learningRouter);
+app.use('/api/v1/sql', sqlRouter);
+app.use('/api/v1/labs', labsRouter);
+app.use('/api/v1/career', careerRouter);
+app.use('/api/v1/contests', contestsRouter);
+app.use('/api/v1/assessments', assessmentsRouter);
+app.use('/api/v1/system-design', systemDesignRouter);
+app.use('/api/v1/roadmaps', roadmapsRouter);
+app.use('/api/v1/interviews', interviewsRouter);
+app.use('/api/v1', apiRouter);
+
+// Daily Challenge Route — sanitized so reference solutions and hidden tests never leak
+app.get('/daily-challenge', async (req, res) => {
   try {
-    const count = await Problem.countDocuments();
-    if (count === 0) return res.status(404).json({ error: "No problems available" });
+    if (isProdFallbackBlocked()) {
+      return res.status(503).json({ error: 'Database unavailable' });
+    }
+    let list = [];
+    if (isDBConnected()) {
+      list = await Problem.find({}, { solution: 0, solutions: 0, hiddenTestCases: 0, referenceSolution: 0 }).lean();
+    } else {
+      list = getFallbackStore().problems || [];
+    }
+    if (list.length === 0) return res.status(404).json({ message: 'No problems found' });
     const today = new Date();
-    const seed = today.getFullYear() * 10000 + (today.getMonth() + 1) * 100 + today.getDate();
-    const index = seed % count;
-    const problem = await Problem.findOne().skip(index).select("-hiddenTestCases");
-    res.json(problem);
-  } catch {
-    res.status(500).json({ error: "Could not fetch daily challenge" });
+    const seed = today.getUTCFullYear() * 10000 + (today.getUTCMonth() + 1) * 100 + today.getUTCDate();
+    const index = seed % list.length;
+    res.json(sanitizeProblem(list[index]));
+  } catch (err) {
+    res.status(500).json({ error: 'Could not fetch daily challenge' });
   }
 });
 
-// ── Analytics ──
-app.get("/api/analytics", protect, async (req, res) => {
-  try {
-    const userId = req.user.id;
-    const userData = await UserData.findOne({ userId });
-    const totalSolved = userData?.solvedProblems?.length || 0;
-
-    const twoWeeksAgo = new Date(); twoWeeksAgo.setDate(twoWeeksAgo.getDate() - 14);
-    const dailySubs = await Submission.aggregate([
-      { $match: { userId, createdAt: { $gte: twoWeeksAgo } } },
-      { $group: { _id: { $dateToString: { format: "%b %d", date: "$createdAt" } }, solved: { $sum: 1 } } },
-      { $sort: { _id: 1 } },
-    ]);
-
-    const langBreakdown = await Submission.aggregate([
-      { $match: { userId } },
-      { $group: { _id: "$language", value: { $sum: 1 } } },
-    ]);
-
-    const statusBreakdown = await Submission.aggregate([
-      { $match: { userId } },
-      { $group: { _id: "$status", value: { $sum: 1 } } },
-    ]);
-
-    res.json({
-      totalSolved,
-      easyCount: userData?.easyCount || 0,
-      mediumCount: userData?.mediumCount || 0,
-      hardCount: userData?.hardCount || 0,
-      streak: userData?.streak || 0,
-      dailyActivity: dailySubs.map(d => ({ day: d._id, solved: d.solved })),
-      languageBreakdown: langBreakdown.map(l => ({ name: l._id || "Unknown", value: l.value })),
-      statusBreakdown: statusBreakdown.map(s => ({ name: s._id || "Unknown", value: s.value })),
-    });
-  } catch {
-    res.status(500).json({ error: "Analytics unavailable" });
-  }
+// Health endpoint (liveness)
+app.get('/health', (req, res) => {
+  const connected = isDBConnected();
+  res.json({
+    status: isProdFallbackBlocked() ? 'degraded' : 'ok',
+    db: connected,
+    mode: connected ? 'mongodb' : (process.env.NODE_ENV === 'production' ? 'unavailable' : 'dev_fallback'),
+    timestamp: new Date(),
+  });
 });
 
-// ── Leaderboard ──
-app.get("/api/leaderboard", async (req, res) => {
-  try {
-    const leaders = await UserData.find()
-      .sort({ "solvedProblems.length": -1 })
-      .limit(10)
-      .lean();
-    const userIds = leaders.map(l => l.userId);
-    const users = await User.find({ _id: { $in: userIds } }).select("username email");
-    const result = leaders.map((l, i) => {
-      const user = users.find(u => u._id.toString() === l.userId);
-      return { rank: i + 1, username: user?.username || "Anonymous", solved: l.solvedProblems?.length || 0, streak: l.streak || 0 };
-    });
-    res.json(result);
-  } catch {
-    res.status(500).json({ error: "Leaderboard unavailable" });
-  }
+// Readiness endpoint (fails 503 if production database is unreachable)
+app.get('/ready', (req, res) => {
+  const blocked = isProdFallbackBlocked();
+  res.status(blocked ? 503 : 200).json({
+    ready: !blocked,
+    db: isDBConnected(),
+    mode: isDBConnected() ? 'mongodb' : (process.env.NODE_ENV === 'production' ? 'unavailable' : 'dev_fallback'),
+    timestamp: new Date().toISOString(),
+  });
 });
 
-// ── Global error handler — never leak stack traces ──
-app.use((err, req, res, next) => {
-  if (err?.type === "entity.too.large") {
-    return res.status(413).json({ error: "Request body too large" });
-  }
-  if (err?.message === "Not allowed by CORS") {
-    return res.status(403).json({ error: "Origin not allowed" });
-  }
-  console.error("Unhandled error:", err.message);
-  res.status(500).json({ error: "Internal server error" });
+// Root Health Route
+app.get('/', (req, res) => {
+  res.json({
+    message: 'CodeHub API running ✅',
+    dbConnected: isDBConnected(),
+    timestamp: new Date().toISOString()
+  });
 });
+
+// Global error handler (must be last)
+app.use(errorHandler);
 
 const PORT = process.env.PORT || 5000;
-app.listen(PORT, () => {
-  console.log(`NexQode server started on port ${PORT}`);
-});
+
+// Export the app for integration tests (supertest); bind the port only when
+// executed directly (dev/prod), never when required by the test runner.
+if (require.main === module) {
+  app.listen(PORT, () => {
+    console.log(`🚀 CodeHub API running on port ${PORT}`);
+  });
+}
+
+// Export default Express app for Vercel serverless while keeping named `{ app }`
+// for integration tests (supertest).
+app.app = app;
+module.exports = app;

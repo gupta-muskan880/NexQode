@@ -5,31 +5,58 @@ module.exports = {
   theme: {
     extend: {
       colors: {
-        // Legacy light-* classes (keep for backward compat)
-        'light-bg':     '#f0f4f8',
-        'light-card':   '#ffffff',
-        'light-border': '#e2e8f0',
-        'light-text':   '#1a202c',
-        'light-muted':  '#64748b',
-        // nx.* now uses CSS variables — theme-aware
-        nx: {
-          bg:     'var(--bg-primary)',
-          card:   'var(--bg-card)',
-          input:  'var(--bg-input)',
-          border: 'var(--border)',
-          text:   'var(--text-primary)',
-          muted:  'var(--text-muted)',
-          // accents stay fixed (not theme-dependent)
-          cyan:   '#22D3EE',
-          indigo: '#6366F1',
+        nq: {
+          bg: 'var(--nq-bg)',
+          card: 'var(--nq-card)',
+          elevated: 'var(--nq-elevated)',
+          'card-hover': 'var(--nq-card-hover)',
+          surface: 'var(--nq-surface)',
+          input: 'var(--nq-input)',
+          border: 'var(--nq-border)',
+          'border-strong': 'var(--nq-border-strong)',
+          text: 'var(--nq-text)',
+          muted: 'var(--nq-text-secondary)',
+          subtle: 'var(--nq-text-muted)',
+          accent: 'var(--nq-accent)',
+          'accent-text': 'var(--nq-accent-text)',
+          secondary: 'var(--nq-secondary)',
+          success: 'var(--nq-success)',
+          warning: 'var(--nq-warning)',
         },
+        dark: {
+          bg: '#0B1017',
+          card: '#151D28',
+          'card-hover': '#1B2633',
+          border: '#263342',
+          input: '#0E151F',
+        },
+        light: {
+          bg: '#F8FAFC',
+          card: '#FFFFFF',
+          'card-hover': '#F1F5F9',
+          border: '#E2E8F0',
+          input: '#FFFFFF',
+        },
+        brand: {
+          cyan: '#22D3EE',
+          indigo: '#8B7CFF',
+          blue: '#3B82F6',
+          purple: '#8B7CFF',
+          emerald: '#31C48D',
+          amber: '#F5B942',
+          rose: '#F43F5E',
+        }
+      },
+      borderRadius: {
+        card: '12px',
+        control: '10px',
       },
       fontFamily: {
-        display: ['Space Grotesk', 'sans-serif'],
-        body:    ['Inter', 'sans-serif'],
-        mono:    ['JetBrains Mono', 'monospace'],
+        sans: ['Inter', 'Plus Jakarta Sans', 'system-ui', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'sans-serif'],
+        display: ['Plus Jakarta Sans', 'Inter', 'system-ui', 'sans-serif'],
+        mono: ['JetBrains Mono', 'ui-monospace', 'SFMono-Regular', 'Menlo', 'Monaco', 'Consolas', 'monospace'],
       },
-    },
+    }
   },
   plugins: [],
 }
