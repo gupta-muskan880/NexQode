@@ -103,3 +103,4 @@ jobs:
           java-version: '17'
       - run: sudo apt-get update && sudo apt-get install -y g++
       - run: node backend/scripts/verifyPilotProblems.js --with-cpp
+      - run: node backend/scripts/verifyAll100Dsa.js

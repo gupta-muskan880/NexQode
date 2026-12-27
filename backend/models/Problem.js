@@ -103,4 +103,8 @@ const problemSchema = new mongoose.Schema({
   testCases: [testCaseSchema],
 }, { timestamps: true });
 
+problemSchema.index({ difficulty: 1, tags: 1 });
+problemSchema.index({ source: 1 });
+problemSchema.index({ canonicalProblemId: 1 }, { sparse: true });
+
 module.exports = mongoose.model("Problem", problemSchema);

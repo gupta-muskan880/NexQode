@@ -53,6 +53,7 @@ export default function Problems() {
   const [filter, setFilter] = useState(() => searchParams.get('difficulty') || 'All')
   const [selectedTag, setSelectedTag] = useState(() => searchParams.get('tag') || 'All')
   const [selectedSource, setSelectedSource] = useState(() => searchParams.get('source') || 'All')
+  const [judgeableOnly, setJudgeableOnly] = useState(() => searchParams.get('judgeable') === 'true')
   const [search, setSearch] = useState(() => searchParams.get('q') || '')
   const [page, setPage] = useState(1)
   const [loading, setLoading] = useState(true)
@@ -62,7 +63,7 @@ export default function Problems() {
     setLoading(true)
     setError(null)
     try {
-      const res = await api.get('/problems?limit=1000')
+      const res = await api.get('/problems?limit=1500')
       const data = Array.isArray(res.data) ? res.data : res.data.problems || []
       setProblems(data)
     } catch (err) {
@@ -94,10 +95,12 @@ export default function Problems() {
     const urlTag = searchParams.get('tag') || 'All'
     const urlDiff = searchParams.get('difficulty') || 'All'
     const urlSource = searchParams.get('source') || 'All'
+    const urlJudgeable = searchParams.get('judgeable') === 'true'
     const urlQ = searchParams.get('q') || ''
     setSelectedTag(urlTag)
     setFilter(urlDiff)
     setSelectedSource(urlSource)
+    setJudgeableOnly(urlJudgeable)
     setSearch(urlQ)
   }, [searchParams])
 
@@ -106,11 +109,13 @@ export default function Problems() {
     const nextDiff = next.difficulty ?? filter
     const nextTag = next.tag ?? selectedTag
     const nextSource = next.source ?? selectedSource
+    const nextJudgeable = next.judgeable ?? judgeableOnly
     const nextQ = next.q ?? search
 
     if (nextDiff && nextDiff !== 'All') params.set('difficulty', nextDiff)
     if (nextTag && nextTag !== 'All') params.set('tag', nextTag)
     if (nextSource && nextSource !== 'All') params.set('source', nextSource)
+    if (nextJudgeable) params.set('judgeable', 'true')
     if (nextQ && nextQ.trim()) params.set('q', nextQ.trim())
 
     setSearchParams(params, { replace: true })
@@ -122,6 +127,7 @@ export default function Problems() {
     setFilter('All')
     setSelectedTag('All')
     setSelectedSource('All')
+    setJudgeableOnly(false)
     setPage(1)
     setSearchParams({}, { replace: true })
   }
@@ -152,6 +158,7 @@ export default function Problems() {
   const filtered = useMemo(() => {
     const q = search.toLowerCase().trim()
     return problems
+      .filter((p) => !judgeableOnly || p.judgeAvailable)
       .filter((p) => filter === 'All' || p.difficulty === filter)
       .filter(
         (p) =>
@@ -171,7 +178,7 @@ export default function Problems() {
           (p.tags && p.tags.some((t) => t.toLowerCase().includes(q)))
         )
       })
-  }, [problems, filter, selectedSource, selectedTag, search])
+  }, [problems, filter, selectedSource, selectedTag, judgeableOnly, search])
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE))
   const paginated = useMemo(() => {
@@ -182,6 +189,7 @@ export default function Problems() {
   const counts = useMemo(
     () => ({
       all: problems.length,
+      judgeable: problems.filter((p) => p.judgeAvailable).length,
       easy: problems.filter((p) => p.difficulty === 'Easy').length,
       medium: problems.filter((p) => p.difficulty === 'Medium').length,
       hard: problems.filter((p) => p.difficulty === 'Hard').length,
@@ -391,15 +399,33 @@ export default function Problems() {
                 </strong>{' '}
                 of <strong className="text-nq-text">{filtered.length}</strong> matching problems
               </span>
-              {(filter !== 'All' || selectedTag !== 'All' || selectedSource !== 'All' || search) && (
+              <div className="flex items-center gap-3">
                 <button
                   type="button"
-                  onClick={resetFilters}
-                  className="text-xs font-semibold text-nq-accent-text hover:underline"
+                  aria-pressed={judgeableOnly}
+                  onClick={() => {
+                    const next = !judgeableOnly
+                    setJudgeableOnly(next)
+                    updateParams({ judgeable: next })
+                  }}
+                  className={`px-2.5 py-1 rounded-md border text-xs font-semibold transition-colors ${
+                    judgeableOnly
+                      ? 'bg-emerald-50 text-emerald-800 border-emerald-300 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/40'
+                      : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100 dark:bg-nq-surface dark:text-nq-muted dark:border-nq-border'
+                  }`}
                 >
-                  Clear active filters
+                  Judge-Ready Only ({counts.judgeable})
                 </button>
-              )}
+                {(filter !== 'All' || selectedTag !== 'All' || selectedSource !== 'All' || judgeableOnly || search) && (
+                  <button
+                    type="button"
+                    onClick={resetFilters}
+                    className="text-xs font-semibold text-nq-accent-text hover:underline"
+                  >
+                    Clear active filters
+                  </button>
+                )}
+              </div>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">

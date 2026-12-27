@@ -25,5 +25,14 @@ const submissionSchema = new mongoose.Schema({
 
 submissionSchema.index({ userId: 1, createdAt: -1 });
 submissionSchema.index({ userId: 1, problemId: 1, createdAt: -1 });
+// Defense-in-depth distributed guard against concurrent Running submissions
+submissionSchema.index(
+  { userId: 1, problemId: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { status: 'Running' },
+    name: 'uniq_active_running_submission',
+  }
+);
 
 module.exports = mongoose.model('Submission', submissionSchema);

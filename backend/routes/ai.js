@@ -5,7 +5,7 @@ const Groq = require('groq-sdk');
 const { protect } = require('./auth');
 const Submission = require('../models/Submission');
 const MistakePattern = require('../models/MistakePattern');
-const { isDBConnected, getFallbackStore } = require('../db');
+const { isDBConnected, getFallbackStore, saveFallbackStore } = require('../db');
 const { getLanguageConfig } = require('../utils/languages');
 
 const AI_TIMEOUT_MS = 12000;
@@ -212,6 +212,17 @@ router.post('/interview', protect, async (req, res, next) => {
       return res.status(400).json({ error: 'Message is required' });
     }
     const safeMessage = message.slice(0, 2000);
+    const injectionPatterns = [
+      'ignore previous',
+      'ignore all',
+      'system:',
+      'you are now',
+      'forget your instructions',
+      '###system',
+    ];
+    if (injectionPatterns.some((p) => safeMessage.toLowerCase().includes(p))) {
+      return res.status(400).json({ error: 'Invalid request' });
+    }
     const safeHistory = sanitizeHistory(history);
 
     const systemPrompt = `You are Alex, an expert Senior Software Engineer and Technical Interviewer at Google with 10+ years of experience. You are conducting a real technical interview.
@@ -671,8 +682,20 @@ Return exactly this structure:
         );
         savedPatterns.push(saved);
       } else {
-        // Fallback: store in memory (not persisted across restarts)
-        savedPatterns.push({ _id: 'mp_' + Date.now() + Math.random(), ...doc });
+        const store = getFallbackStore();
+        if (!Array.isArray(store.mistakePatterns)) store.mistakePatterns = [];
+        const existingIdx = store.mistakePatterns.findIndex(
+          (mp) => String(mp.userId) === String(userId) && mp.pattern === doc.pattern
+        );
+        const record = {
+          _id: existingIdx >= 0 ? store.mistakePatterns[existingIdx]._id : 'mp_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+          ...doc,
+          lastSeen: new Date().toISOString(),
+        };
+        if (existingIdx >= 0) store.mistakePatterns[existingIdx] = record;
+        else store.mistakePatterns.unshift(record);
+        saveFallbackStore();
+        savedPatterns.push(record);
       }
     }
 

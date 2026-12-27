@@ -296,6 +296,100 @@ router.get('/analytics', protect, async (req, res) => {
       ? `${Math.round((acceptedCount / judgedCount) * 100)}%`
       : '—';
 
+    // ── Topic-wise & difficulty-wise attempt performance (honest, no fabrication) ──
+    const topicMap = new Map();
+    const diffMap = {
+      Easy: { difficulty: 'Easy', attempts: 0, accepted: 0, solved: easyCount },
+      Medium: { difficulty: 'Medium', attempts: 0, accepted: 0, solved: mediumCount },
+      Hard: { difficulty: 'Hard', attempts: 0, accepted: 0, solved: hardCount },
+    };
+    const ensureTopic = (topic) => {
+      if (!topicMap.has(topic)) {
+        topicMap.set(topic, { topic, attempts: 0, accepted: 0, solvedIds: new Set() });
+      }
+      return topicMap.get(topic);
+    };
+
+    try {
+      if (isDBConnected()) {
+        const subs = await Submission.find({ userId, status: { $in: JUDGED_STATUSES } })
+          .select('problemId status')
+          .lean();
+        const pids = [...new Set(subs.map((s) => String(s.problemId)).filter((id) => isValidObjectId(id)))];
+        const probs = pids.length
+          ? await Problem.find({ _id: { $in: pids } }).select('_id tags difficulty').lean()
+          : [];
+        const pMap = new Map(probs.map((p) => [String(p._id), p]));
+        for (const s of subs) {
+          const prob = pMap.get(String(s.problemId));
+          if (!prob) continue;
+          const isAcc = s.status === 'Accepted';
+          if (diffMap[prob.difficulty]) {
+            diffMap[prob.difficulty].attempts += 1;
+            if (isAcc) diffMap[prob.difficulty].accepted += 1;
+          }
+          for (const tag of (prob.tags || []).slice(0, 5)) {
+            const t = ensureTopic(tag);
+            t.attempts += 1;
+            if (isAcc) {
+              t.accepted += 1;
+              t.solvedIds.add(String(prob._id));
+            }
+          }
+        }
+      } else {
+        const store = getFallbackStore();
+        const pMap = new Map((store.problems || []).map((p) => [String(p._id), p]));
+        const subs = (store.submissions || []).filter(
+          (s) => String(s.userId) === String(userId) && JUDGED_STATUSES.includes(s.status)
+        );
+        for (const s of subs) {
+          const pid = String(s.problemId?._id || s.problemId || '');
+          const prob = pMap.get(pid);
+          if (!prob) continue;
+          const isAcc = s.status === 'Accepted';
+          if (diffMap[prob.difficulty]) {
+            diffMap[prob.difficulty].attempts += 1;
+            if (isAcc) diffMap[prob.difficulty].accepted += 1;
+          }
+          for (const tag of (prob.tags || []).slice(0, 5)) {
+            const t = ensureTopic(tag);
+            t.attempts += 1;
+            if (isAcc) {
+              t.accepted += 1;
+              t.solvedIds.add(pid);
+            }
+          }
+        }
+      }
+    } catch (topicErr) {
+      console.warn('Topic analytics computation warning:', topicErr.message);
+    }
+
+    const topicBreakdown = [...topicMap.values()]
+      .map((t) => {
+        const accuracy = t.attempts > 0 ? Math.round((t.accepted / t.attempts) * 100) : 0;
+        return {
+          topic: t.topic,
+          attempts: t.attempts,
+          accepted: t.accepted,
+          solved: t.solvedIds.size,
+          accuracy,
+        };
+      })
+      .sort((a, b) => b.attempts - a.attempts || a.accuracy - b.accuracy)
+      .slice(0, 12);
+
+    const weakTopics = topicBreakdown
+      .filter((t) => t.attempts >= 2 && t.accuracy < 60)
+      .sort((a, b) => a.accuracy - b.accuracy || b.attempts - a.attempts)
+      .slice(0, 5);
+
+    const difficultyAccuracy = Object.values(diffMap).map((d) => ({
+      ...d,
+      accuracy: d.attempts > 0 ? Math.round((d.accepted / d.attempts) * 100) : null,
+    }));
+
     res.json({
       totalSolved,
       easyCount,
@@ -307,6 +401,9 @@ router.get('/analytics', protect, async (req, res) => {
       dailyActivity,
       languageBreakdown,
       statusBreakdown,
+      topicBreakdown,
+      weakTopics,
+      difficultyAccuracy,
     });
   } catch (err) {
     res.status(500).json({ error: 'Failed to compute analytics' });

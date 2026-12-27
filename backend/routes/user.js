@@ -213,8 +213,12 @@ router.get('/mistakes', protect, async (req, res) => {
         .lean();
       return res.json({ patterns });
     }
-    // Fallback: nothing persisted in memory across restarts — return empty
-    res.json({ patterns: [] });
+    const store = getFallbackStore();
+    const patterns = (store.mistakePatterns || [])
+      .filter((p) => String(p.userId) === String(userId))
+      .sort((a, b) => (b.count || 0) - (a.count || 0) || new Date(b.lastSeen || 0) - new Date(a.lastSeen || 0))
+      .slice(0, 10);
+    res.json({ patterns });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

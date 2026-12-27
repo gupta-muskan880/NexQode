@@ -6,6 +6,11 @@ services:
       - "27017:27017"
     volumes:
       - mongo_data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
 
   # Optional self-hosted Piston execution sandbox (start with: docker compose --profile judge up)
   # Public emkc.org Piston became whitelist-only on Feb 15, 2026.
@@ -36,7 +41,13 @@ services:
       NODE_ENV: development
       MONGO_URI: mongodb://mongo:27017/nexqode
     depends_on:
-      - mongo
+      mongo:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:5000/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 20s
+      timeout: 5s
+      retries: 3
 
   frontend:
     build: ./frontend

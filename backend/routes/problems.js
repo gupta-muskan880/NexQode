@@ -147,6 +147,7 @@ router.get('/summary', async (req, res) => {
       }
     }
 
+    res.set('Cache-Control', 'public, max-age=60');
     res.json({ total: list.length, difficultyCounts, tagCounts, sourceCounts, popularProblems: picked });
   } catch (err) {
     res.status(500).json({ error: 'Error building problem summary' });

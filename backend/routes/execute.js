@@ -25,9 +25,13 @@ const {
   sanitizeCaseResultForClient,
   pickSafeTopLevelError,
 } = require('../utils/judging');
-
-// In-process guard preventing duplicate concurrent submissions for the same user+problem
-const activeSubmissions = new Set();
+const {
+  makeLockKey,
+  acquireLock,
+  releaseLock,
+  reapStaleRunningSubmissions,
+  getLockStatus,
+} = require('../services/submissionLock');
 
 async function loadProblemById(problemId) {
   const key = String(problemId || '').trim();
@@ -332,13 +336,14 @@ router.post('/submit', protect, async (req, res, next) => {
     }
 
     const userId = req.user.id;
-    const lockKey = `${userId}:${String(problem._id || problemId)}`;
-    if (activeSubmissions.has(lockKey)) {
+    const problemKey = String(problem._id || problemId);
+    const lockKey = makeLockKey(userId, problemKey);
+    const lock = await acquireLock(lockKey, { userId, problemId: problemKey });
+    if (!lock.acquired) {
       return res.status(429).json({
         error: 'A submission for this problem is already being judged. Please wait for it to complete.',
       });
     }
-    activeSubmissions.add(lockKey);
 
     try {
     const publicTestsTotal = allTestCases.filter((t) => !t.isHidden).length;
@@ -351,23 +356,32 @@ router.post('/submit', protect, async (req, res, next) => {
     const startedAt = new Date();
 
     if (isDBConnected()) {
-      submissionDoc = await Submission.create({
-        userId,
-        problemId: problem._id,
-        problemTitle: problem.title,
-        code,
-        language: langConfig.label,
-        status: VERDICTS.RUNNING,
-        runtime: UNAVAILABLE_METRIC,
-        memory: UNAVAILABLE_METRIC,
-        testsPassed: 0,
-        totalTests,
-        publicTestsPassed: 0,
-        publicTestsTotal,
-        hiddenTestsPassed: 0,
-        hiddenTestsTotal,
-        executedAt: startedAt,
-      });
+      try {
+        submissionDoc = await Submission.create({
+          userId,
+          problemId: problem._id,
+          problemTitle: problem.title,
+          code,
+          language: langConfig.label,
+          status: VERDICTS.RUNNING,
+          runtime: UNAVAILABLE_METRIC,
+          memory: UNAVAILABLE_METRIC,
+          testsPassed: 0,
+          totalTests,
+          publicTestsPassed: 0,
+          publicTestsTotal,
+          hiddenTestsPassed: 0,
+          hiddenTestsTotal,
+          executedAt: startedAt,
+        });
+      } catch (dupErr) {
+        if (dupErr && dupErr.code === 11000) {
+          return res.status(429).json({
+            error: 'A submission for this problem is already being judged. Please wait for it to complete.',
+          });
+        }
+        throw dupErr;
+      }
       submissionId = submissionDoc._id;
     } else {
       const store = getFallbackStore();
@@ -631,7 +645,7 @@ router.post('/submit', protect, async (req, res, next) => {
       newBadges,
     });
     } finally {
-      activeSubmissions.delete(lockKey);
+      await releaseLock(lock.key, lock.ownerToken);
     }
   } catch (err) {
     next(err);
@@ -655,7 +669,27 @@ router.get('/providers', async (req, res) => {
  * GET /execute/queue — Live bounded judge queue telemetry.
  */
 router.get('/queue', (req, res) => {
-  return res.json(executionService.getQueueStatus());
+  return res.json({
+    ...executionService.getQueueStatus(),
+    lock: getLockStatus(),
+  });
+});
+
+/**
+ * POST /execute/reap-stale — Admin-only manual trigger to mark stuck Running
+ * submissions as Internal Judge Error.
+ */
+router.post('/reap-stale', protect, adminOnly, async (req, res, next) => {
+  try {
+    if (isProdFallbackBlocked()) {
+      return res.status(503).json({ error: 'Database unavailable' });
+    }
+    const maxAgeMs = req.body?.maxAgeMs ? Number(req.body.maxAgeMs) : undefined;
+    const result = await reapStaleRunningSubmissions(maxAgeMs);
+    return res.json(result);
+  } catch (err) {
+    next(err);
+  }
 });
 
 /**

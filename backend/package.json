@@ -7,7 +7,7 @@
     "start": "node index.js",
     "dev": "nodemon index.js",
     "lint": "node scripts/lintCheck.js",
-    "test": "node --test tests/messageAuth.test.js tests/codingProfile.test.js tests/units.test.js tests/judging.test.js tests/judgingSecurity.test.js tests/platformUpgrade.test.js tests/allLabsAndAuth.test.js tests/nexqode3.test.js tests/securityAudit.test.js tests/step3DsaJudge.test.js",
+    "test": "node --test tests/messageAuth.test.js tests/codingProfile.test.js tests/units.test.js tests/judging.test.js tests/judgingSecurity.test.js tests/platformUpgrade.test.js tests/allLabsAndAuth.test.js tests/nexqode3.test.js tests/securityAudit.test.js tests/step3DsaJudge.test.js tests/productionCompletion.test.js",
     "test:mongo": "node --test --test-force-exit tests/authSessions.mongo.test.js"
   },
   "devDependencies": {

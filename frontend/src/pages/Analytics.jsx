@@ -79,6 +79,8 @@ export default function Analytics() {
 
   const dailyData = analytics?.dailyActivity?.length > 0 ? analytics.dailyActivity : []
   const langData = analytics?.languageBreakdown?.length > 0 ? analytics.languageBreakdown : []
+  const topicData = analytics?.topicBreakdown?.length > 0 ? analytics.topicBreakdown : []
+  const weakTopics = analytics?.weakTopics?.length > 0 ? analytics.weakTopics : []
   const hasSolvedAny = (analytics?.totalSolved || 0) > 0
 
   return (
@@ -272,6 +274,77 @@ export default function Analytics() {
                 </tbody>
               </table>
             </div>
+          </div>
+        </div>
+
+        {/* Topic-wise Performance & Weak Topics */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 mt-7">
+          <div className="lg:col-span-8 p-6 rounded-2xl border border-nq-border bg-nq-card">
+            <h2 className="text-base font-bold mb-4 flex items-center gap-2">
+              <Target className="w-4 h-4 text-nq-accent-text" aria-hidden="true" />
+              <span>Topic-wise Performance</span>
+            </h2>
+            {topicData.length > 0 ? (
+              <div className="space-y-3">
+                {topicData.map((t) => (
+                  <div key={t.topic} className="space-y-1">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-semibold text-nq-text">{t.topic}</span>
+                      <span className="font-mono text-nq-muted">
+                        {t.accepted}/{t.attempts} accepted ({t.accuracy}%)
+                      </span>
+                    </div>
+                    <div className="h-2 rounded-full bg-nq-surface border border-nq-border overflow-hidden">
+                      <div
+                        className={`h-full rounded-full ${
+                          t.accuracy >= 70
+                            ? 'bg-emerald-500'
+                            : t.accuracy >= 40
+                              ? 'bg-amber-500'
+                              : 'bg-rose-500'
+                        }`}
+                        style={{ width: `${Math.max(4, t.accuracy)}%` }}
+                      />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="h-40 flex items-center justify-center text-xs text-nq-muted border border-dashed border-nq-border rounded-xl">
+                Submit judged solutions to compute your topic-wise accuracy.
+              </div>
+            )}
+          </div>
+
+          <div className="lg:col-span-4 p-6 rounded-2xl border border-nq-border bg-nq-card">
+            <h2 className="text-base font-bold mb-4 flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 text-rose-600 dark:text-rose-400" aria-hidden="true" />
+              <span>Weak Topics to Revise</span>
+            </h2>
+            {weakTopics.length > 0 ? (
+              <div className="space-y-2.5">
+                {weakTopics.map((wt) => (
+                  <div
+                    key={wt.topic}
+                    className="p-3 rounded-xl border border-rose-200 bg-rose-50 dark:border-rose-500/25 dark:bg-rose-500/10 flex items-center justify-between text-xs"
+                  >
+                    <div>
+                      <p className="font-bold text-rose-800 dark:text-rose-300">{wt.topic}</p>
+                      <p className="text-[11px] text-rose-700/80 dark:text-rose-400/80">
+                        {wt.accepted}/{wt.attempts} accepted
+                      </p>
+                    </div>
+                    <span className="font-mono font-extrabold text-rose-800 dark:text-rose-300">
+                      {wt.accuracy}%
+                    </span>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="h-40 flex items-center justify-center text-center text-xs text-nq-muted border border-dashed border-nq-border rounded-xl px-4">
+                No weak topics flagged yet (topics with ≥2 attempts and &lt;60% accuracy appear here).
+              </div>
+            )}
           </div>
         </div>
       </div>

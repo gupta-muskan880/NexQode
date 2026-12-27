@@ -728,6 +728,18 @@ export default function ProblemDetail() {
             {/* ── Submissions ── */}
             {leftTab === 'submissions' && (
               <div>
+                <div className="flex items-center justify-between mb-3">
+                  <span className="text-xs text-slate-400 font-medium">Your persisted submissions</span>
+                  <button
+                    type="button"
+                    onClick={() => setSubsRefreshKey(k => k + 1)}
+                    disabled={subsLoading}
+                    aria-label="Refresh submission history"
+                    className="text-xs text-cyan-400 hover:text-cyan-300 disabled:opacity-50"
+                  >
+                    {subsLoading ? 'Refreshing…' : 'Refresh'}
+                  </button>
+                </div>
                 {subsLoading ? (
                   <div className="flex justify-center py-10">
                     <Loader2 className="animate-spin text-blue-500" size={28} />

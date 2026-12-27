@@ -481,4 +481,118 @@ router.get('/readiness', async (req, res) => {
   }
 });
 
+// ── Personalized DSA & Revision Recommendations (deterministic) ─────────────
+
+router.get('/recommendations', async (req, res) => {
+  try {
+    if (isProdFallbackBlocked()) return res.status(503).json({ error: 'Database unavailable' });
+    const userId = String(req.user.id);
+    const Problem = require('../models/Problem');
+    const { hasValidTestCases } = require('../utils/judging');
+    const { sanitizeProblem } = require('../utils/sanitize');
+
+    let solvedSet = new Set();
+    let weakTopicSet = new Set();
+    let dueRevisions = [];
+    let candidateProblems = [];
+
+    if (isDBConnected()) {
+      const [uData, failedSubs, due, probs] = await Promise.all([
+        UserData.findOne({ userId }).select('solvedProblems').lean(),
+        Submission.find({
+          userId,
+          status: { $in: JUDGED_STATUSES.filter((s) => s !== 'Accepted') },
+        })
+          .select('problemId')
+          .limit(50)
+          .lean(),
+        RevisionItem.find({ userId, dueAt: { $lte: new Date(Date.now() + 86400000) } })
+          .sort({ dueAt: 1 })
+          .limit(5)
+          .lean(),
+        Problem.find({ 'testCases.0': { $exists: true } }, { solution: 0, solutions: 0, hiddenTestCases: 0, referenceSolution: 0 })
+          .limit(200)
+          .lean(),
+      ]);
+      solvedSet = new Set((uData?.solvedProblems || []).map((id) => String(id)));
+      dueRevisions = due;
+      candidateProblems = probs.map(sanitizeProblem).filter((p) => p.judgeAvailable);
+      const failedIds = new Set(failedSubs.map((s) => String(s.problemId)));
+      const topicCounts = {};
+      for (const p of candidateProblems) {
+        if (!failedIds.has(String(p._id))) continue;
+        for (const t of p.tags || []) topicCounts[t] = (topicCounts[t] || 0) + 1;
+      }
+      weakTopicSet = new Set(
+        Object.entries(topicCounts)
+          .sort((a, b) => b[1] - a[1])
+          .slice(0, 3)
+          .map(([t]) => t)
+      );
+    } else {
+      const store = getFallbackStore();
+      const uData = store.userData?.[userId] || {};
+      solvedSet = new Set((uData.solvedProblems || []).map((id) => String(id)));
+      dueRevisions = (store.revisionItems || [])
+        .filter((r) => String(r.userId) === userId && new Date(r.dueAt).getTime() <= Date.now() + 86400000)
+        .sort((a, b) => new Date(a.dueAt) - new Date(b.dueAt))
+        .slice(0, 5);
+      const allProbs = store.problems || [];
+      const pMap = new Map(allProbs.map((p) => [String(p._id), p]));
+      const topicCounts = {};
+      for (const s of store.submissions || []) {
+        if (String(s.userId) !== userId || s.status === 'Accepted' || !JUDGED_STATUSES.includes(s.status)) continue;
+        const prob = pMap.get(String(s.problemId?._id || s.problemId || ''));
+        if (!prob) continue;
+        for (const t of prob.tags || []) topicCounts[t] = (topicCounts[t] || 0) + 1;
+      }
+      weakTopicSet = new Set(
+        Object.entries(topicCounts)
+          .sort((a, b) => b[1] - a[1])
+          .slice(0, 3)
+          .map(([t]) => t)
+      );
+      candidateProblems = allProbs
+        .filter((p) => hasValidTestCases(p.testCases))
+        .map(sanitizeProblem);
+    }
+
+    const diffRank = { Easy: 1, Medium: 2, Hard: 3 };
+    const unsolved = candidateProblems.filter((p) => !solvedSet.has(String(p._id)));
+
+    const scored = unsolved
+      .map((p) => {
+        const matchedWeak = (p.tags || []).filter((t) => weakTopicSet.has(t));
+        const score = matchedWeak.length * 10 - (diffRank[p.difficulty] || 2);
+        const reason =
+          matchedWeak.length > 0
+            ? `Targets weak topic: ${matchedWeak.join(', ')}`
+            : `Recommended ${p.difficulty} verified problem`;
+        return {
+          _id: p._id,
+          slug: p.slug || '',
+          canonicalProblemId: p.canonicalProblemId || '',
+          title: p.title,
+          difficulty: p.difficulty,
+          tags: p.tags || [],
+          judgeAvailable: true,
+          reason,
+          score,
+        };
+      })
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 6)
+      .map(({ score, ...rest }) => rest);
+
+    return res.json({
+      weakTopics: [...weakTopicSet],
+      recommendedProblems: scored,
+      dueRevisions,
+      generatedBy: 'deterministic',
+    });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to generate recommendations' });
+  }
+});
+
 module.exports = router;
