@@ -72,6 +72,7 @@ const DEFAULT_STARTER = {
   python: `import sys\ndata = sys.stdin.read().split()\n# Write your solution here\n`,
   cpp: `${CPP_HEAD}    // Write your solution here\n    return 0;\n}\n`,
   java: `${JAVA_HEAD}        Scanner sc = new Scanner(System.in);\n        // Write your solution here\n    }\n}\n`,
+  c: `#include <stdio.h>\nint main(void) {\n    // Write your solution here\n    return 0;\n}\n`,
 };
 
 const PILOT_PROBLEMS = [

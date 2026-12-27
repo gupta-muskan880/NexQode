@@ -164,7 +164,7 @@ const DSA_PACK_PART1 = [
     js: `${JS_READ}const n=Number(tokens[0]);const s=new Set(tokens.slice(1,1+n).map(Number));let best=0;for(const x of s){if(!s.has(x-1)){let c=1;while(s.has(x+c))c++;best=Math.max(best,c);}}console.log(best);`,
     py: `import sys\nd=list(map(int,sys.stdin.read().split()))\ns=set(d[1:1+d[0]])\nbest=0\nfor x in s:\n    if x-1 not in s:\n        c=1\n        while x+c in s: c+=1\n        best=max(best,c)\nprint(best)`,
     publicTests: [{ input: '6\n100 4 200 1 3 2', expectedOutput: '4' }],
-    hiddenTests: [{ input: '5\n10 5 12 3 55', expectedOutput: '1' }, { input: '7\n0 3 7 2 5 8 4', expectedOutput: '4' }],
+    hiddenTests: [{ input: '5\n10 5 12 3 55', expectedOutput: '1' }, { input: '7\n0 3 7 2 5 8 4', expectedOutput: '4' }, { input: '0\n', expectedOutput: '0' }],
   }),
   makeProblem({
     id: 'nq-035', title: 'Count Pairs With Difference K', difficulty: 'Medium',

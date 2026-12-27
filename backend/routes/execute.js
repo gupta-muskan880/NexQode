@@ -26,13 +26,27 @@ const {
   pickSafeTopLevelError,
 } = require('../utils/judging');
 
+// In-process guard preventing duplicate concurrent submissions for the same user+problem
+const activeSubmissions = new Set();
+
 async function loadProblemById(problemId) {
+  const key = String(problemId || '').trim();
+  if (!key) return null;
   if (isDBConnected()) {
-    if (!isValidObjectId(String(problemId))) return null;
-    return Problem.findById(problemId);
+    if (isValidObjectId(key)) {
+      const byId = await Problem.findById(key);
+      if (byId) return byId;
+    }
+    return Problem.findOne({ $or: [{ slug: key }, { canonicalProblemId: key }] });
   }
   const store = getFallbackStore();
-  return (store.problems || []).find((p) => String(p._id) === String(problemId)) || null;
+  const keyLower = key.toLowerCase();
+  return (store.problems || []).find(
+    (p) =>
+      String(p._id) === key ||
+      (p.slug && p.slug.toLowerCase() === keyLower) ||
+      (p.canonicalProblemId && p.canonicalProblemId.toLowerCase() === keyLower)
+  ) || null;
 }
 
 async function recordJudgeIssue(problemId, problemTitle, reason = 'no_valid_test_cases') {
@@ -141,10 +155,14 @@ router.post('/run', optionalProtect, async (req, res, next) => {
       const sampleResults = [];
       let hadInfraFailure = false;
 
+      const problemLimits = {
+        timeLimitMs: problem.timeLimitMs,
+        memoryLimitKb: problem.memoryLimitKb,
+      };
       for (const tc of sampleTestCases) {
         let execResult;
         try {
-          execResult = await executionService.runCode(code, langConfig.id, tc.input || '');
+          execResult = await executionService.runCode(code, langConfig.id, tc.input || '', problemLimits);
         } catch (err) {
           hadInfraFailure = true;
           sampleResults.push({
@@ -182,7 +200,12 @@ router.post('/run', optionalProtect, async (req, res, next) => {
           status: caseStatus,
         });
 
-        if (caseStatus === VERDICTS.COMPILATION_ERROR || caseStatus === VERDICTS.INTERNAL_JUDGE_ERROR) {
+        if (
+          caseStatus === VERDICTS.COMPILATION_ERROR ||
+          caseStatus === VERDICTS.INTERNAL_JUDGE_ERROR ||
+          caseStatus === VERDICTS.TIME_LIMIT_EXCEEDED ||
+          caseStatus === VERDICTS.MEMORY_LIMIT_EXCEEDED
+        ) {
           if (caseStatus === VERDICTS.INTERNAL_JUDGE_ERROR) hadInfraFailure = true;
           break;
         }
@@ -309,6 +332,15 @@ router.post('/submit', protect, async (req, res, next) => {
     }
 
     const userId = req.user.id;
+    const lockKey = `${userId}:${String(problem._id || problemId)}`;
+    if (activeSubmissions.has(lockKey)) {
+      return res.status(429).json({
+        error: 'A submission for this problem is already being judged. Please wait for it to complete.',
+      });
+    }
+    activeSubmissions.add(lockKey);
+
+    try {
     const publicTestsTotal = allTestCases.filter((t) => !t.isHidden).length;
     const hiddenTestsTotal = allTestCases.filter((t) => Boolean(t.isHidden)).length;
     const totalTests = allTestCases.length;
@@ -368,10 +400,14 @@ router.post('/submit', protect, async (req, res, next) => {
     const internalResults = [];
     let hadInfraFailure = false;
 
+    const problemLimits = {
+      timeLimitMs: problem.timeLimitMs,
+      memoryLimitKb: problem.memoryLimitKb,
+    };
     for (const tc of allTestCases) {
       let execResult;
       try {
-        execResult = await executionService.runCode(code, langConfig.id, tc.input || '');
+        execResult = await executionService.runCode(code, langConfig.id, tc.input || '', problemLimits);
       } catch (err) {
         hadInfraFailure = true;
         internalResults.push({
@@ -409,8 +445,14 @@ router.post('/submit', protect, async (req, res, next) => {
         status: caseStatus,
       });
 
-      // Short-circuit only on compilation or infrastructure errors
-      if (caseStatus === VERDICTS.COMPILATION_ERROR || caseStatus === VERDICTS.INTERNAL_JUDGE_ERROR) {
+      // Short-circuit on compilation, infrastructure, timeout, or memory exhaustion
+      // to protect judge queue concurrency from cascading waits.
+      if (
+        caseStatus === VERDICTS.COMPILATION_ERROR ||
+        caseStatus === VERDICTS.INTERNAL_JUDGE_ERROR ||
+        caseStatus === VERDICTS.TIME_LIMIT_EXCEEDED ||
+        caseStatus === VERDICTS.MEMORY_LIMIT_EXCEEDED
+      ) {
         if (caseStatus === VERDICTS.INTERNAL_JUDGE_ERROR) hadInfraFailure = true;
         break;
       }
@@ -588,6 +630,9 @@ router.post('/submit', protect, async (req, res, next) => {
       results: clientResults,
       newBadges,
     });
+    } finally {
+      activeSubmissions.delete(lockKey);
+    }
   } catch (err) {
     next(err);
   }

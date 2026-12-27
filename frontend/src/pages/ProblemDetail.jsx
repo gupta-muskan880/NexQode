@@ -164,6 +164,8 @@ export default function ProblemDetail() {
   // Submissions history
   const [submissions,     setSubmissions]     = useState([])
   const [subsLoading,     setSubsLoading]     = useState(false)
+  const [subsRefreshKey,  setSubsRefreshKey]  = useState(0)
+  const [expandedSubId,   setExpandedSubId]   = useState(null)
 
   // AI Dry Run
   const [dryRunLoading,   setDryRunLoading]   = useState(false)
@@ -220,13 +222,28 @@ export default function ProblemDetail() {
 
   useEffect(() => () => clearWorkspace(), [clearWorkspace])
 
-  // ── Restore code / notes from localStorage ────────────────────────────────
+  // ── Restore code / notes from localStorage (prefer problem starterCode) ──
+
+  const getStarterTemplate = useCallback(
+    (lang, prob = problem) => {
+      const probStarter = prob?.starterCode?.[lang]
+      if (typeof probStarter === 'string' && probStarter.trim()) {
+        return probStarter
+      }
+      return DEFAULT_CODE[lang] || ''
+    },
+    [problem]
+  )
 
   useEffect(() => {
     const saved = localStorage.getItem(getCodeKey(id, language))
-    setCode(saved || DEFAULT_CODE[language] || '')
+    if (saved) {
+      setCode(saved)
+    } else {
+      setCode(getStarterTemplate(language, problem))
+    }
     setNoteText(localStorage.getItem(getNoteKey(id)) || '')
-  }, [id, language])
+  }, [id, language, problem, getStarterTemplate])
 
   // ── Auto-save code (1-second debounce) ────────────────────────────────────
 
@@ -248,13 +265,13 @@ export default function ProblemDetail() {
 
   const handleResetCode = () => {
     if (!window.confirm('Reset code to default? This cannot be undone.')) return
-    const def = DEFAULT_CODE[language] || ''
+    const def = getStarterTemplate(language, problem)
     setCode(def)
     localStorage.removeItem(getCodeKey(id, language))
     toast.success('Code reset to default')
   }
 
-  // ── Fetch submissions (lazy — only when tab opens) ────────────────────────
+  // ── Fetch submissions (lazy when tab opens, refreshed after submit) ───────
 
   useEffect(() => {
     if (leftTab !== 'submissions') return
@@ -270,7 +287,7 @@ export default function ProblemDetail() {
       }
     }
     fetchSubs()
-  }, [leftTab, id])
+  }, [leftTab, id, subsRefreshKey])
 
   // ── Save note ─────────────────────────────────────────────────────────────
 
@@ -332,6 +349,7 @@ export default function ProblemDetail() {
       const res = await api.post('/execute/submit', { code, language, problemId: id })
       const data = res.data
       setSubmitResult(data)
+      setSubsRefreshKey(k => k + 1)
 
       if (data.status === 'Accepted') {
         toast.success(`Accepted! ${data.testsPassed}/${data.totalTests} tests passed`, { id: toastId, duration: 5000 })
@@ -597,6 +615,32 @@ export default function ProblemDetail() {
                   <p className="text-slate-300 whitespace-pre-wrap">{problem.description}</p>
                 </div>
 
+                {(problem.inputFormat || problem.outputFormat) && (
+                  <div className="space-y-2 rounded-lg bg-[#1a1d2e] border border-[#2a2d3a] p-3 text-xs">
+                    {problem.inputFormat && (
+                      <div>
+                        <span className="font-semibold text-slate-300">Input Format: </span>
+                        <span className="text-slate-400">{problem.inputFormat}</span>
+                      </div>
+                    )}
+                    {problem.outputFormat && (
+                      <div>
+                        <span className="font-semibold text-slate-300">Output Format: </span>
+                        <span className="text-slate-400">{problem.outputFormat}</span>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {problem.companies?.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5 items-center">
+                    <span className="text-xs text-slate-500 mr-1">Companies:</span>
+                    {problem.companies.map(c => (
+                      <span key={c} className="text-[11px] px-2 py-0.5 rounded bg-cyan-500/10 text-cyan-300 border border-cyan-500/20">{c}</span>
+                    ))}
+                  </div>
+                )}
+
                 {problem.examples?.length > 0 && (
                   <div className="space-y-3">
                     <h3 className="font-semibold text-white">Examples</h3>
@@ -696,19 +740,46 @@ export default function ProblemDetail() {
                   </div>
                 ) : (
                   <div className="space-y-2">
-                    {submissions.map((sub, i) => (
-                      <div key={sub._id || i} className="flex items-center justify-between rounded-lg bg-[#1a1d2e] border border-[#2a2d3a] px-4 py-3">
-                        <div className="space-y-0.5">
-                          <StatusBadge status={sub.status} />
-                          <p className="text-xs text-slate-500 mt-1">
-                            {sub.language} · {sub.testsPassed ?? '?'}/{sub.totalTests ?? '?'} tests
-                          </p>
+                    {submissions.map((sub, i) => {
+                      const subKey = sub._id || i
+                      const isExpanded = expandedSubId === subKey
+                      return (
+                        <div key={subKey} className="rounded-lg bg-[#1a1d2e] border border-[#2a2d3a] overflow-hidden">
+                          <button
+                            type="button"
+                            onClick={() => setExpandedSubId(isExpanded ? null : subKey)}
+                            className="w-full flex items-center justify-between px-4 py-3 text-left hover:bg-[#22263b] transition-colors"
+                          >
+                            <div className="space-y-1">
+                              <StatusBadge status={sub.status} />
+                              <p className="text-xs text-slate-400">
+                                {sub.language} · {sub.testsPassed ?? '?'}/{sub.totalTests ?? '?'} tests
+                              </p>
+                              <p className="text-[11px] text-slate-500 flex items-center gap-3">
+                                <span>{formatMetric(sub.runtime)}</span>
+                                <span>{formatMetric(sub.memory)}</span>
+                              </p>
+                            </div>
+                            <div className="text-right space-y-1">
+                              <span className="text-xs text-slate-500 block">
+                                {sub.executedAt || sub.createdAt
+                                  ? new Date(sub.executedAt || sub.createdAt).toLocaleString()
+                                  : ''}
+                              </span>
+                              <span className="text-[11px] text-cyan-400 inline-flex items-center gap-0.5">
+                                {isExpanded ? 'Hide code' : 'View code'}
+                                {isExpanded ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+                              </span>
+                            </div>
+                          </button>
+                          {isExpanded && sub.code && (
+                            <pre className="px-4 py-3 bg-[#12141f] border-t border-[#2a2d3a] text-[11px] text-slate-300 font-mono overflow-x-auto max-h-60 whitespace-pre">
+                              {sub.code}
+                            </pre>
+                          )}
                         </div>
-                        <span className="text-xs text-slate-600">
-                          {sub.createdAt ? new Date(sub.createdAt).toLocaleDateString() : ''}
-                        </span>
-                      </div>
-                    ))}
+                      )
+                    })}
                   </div>
                 )}
               </div>

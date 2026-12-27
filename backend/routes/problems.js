@@ -7,14 +7,26 @@ const Problem = require('../models/Problem');
 const { isDBConnected, isProdFallbackBlocked, getFallbackStore, saveFallbackStore } = require('../db');
 const { protect, adminOnly } = require('./auth');
 const { sanitizeProblem, escapeRegex, isValidObjectId } = require('../utils/sanitize');
+const { hasValidTestCases } = require('../utils/judging');
 
 const createProblemSchema = z.object({
   title: z.string().trim().min(2).max(200),
+  slug: z.string().trim().max(120).optional(),
+  canonicalProblemId: z.string().trim().max(60).optional(),
   description: z.string().trim().min(5).max(15000),
   difficulty: z.enum(['Easy', 'Medium', 'Hard']),
   tags: z.array(z.string().trim().max(60)).max(15).optional().default([]),
+  patterns: z.array(z.string().trim().max(80)).max(15).optional(),
+  companies: z.array(z.string().trim().max(80)).max(30).optional(),
   source: z.string().trim().max(60).optional().default('NexQode'),
-  constraints: z.string().max(4000).optional(),
+  inputFormat: z.string().max(4000).optional(),
+  outputFormat: z.string().max(4000).optional(),
+  judgeFormat: z.enum(['stdin_stdout', 'function_harness']).optional(),
+  comparisonMode: z.enum(['exact', 'tokens', 'float', 'unordered_lines']).optional(),
+  timeLimitMs: z.number().int().min(500).max(5000).optional(),
+  memoryLimitKb: z.number().int().min(16000).max(128000).optional(),
+  constraints: z.union([z.string().max(4000), z.array(z.string().max(500)).max(50)]).optional(),
+  hints: z.array(z.string().max(1000)).max(10).optional(),
   timeComplexity: z.string().max(60).optional(),
   spaceComplexity: z.string().max(60).optional(),
   examples: z.array(z.any()).max(20).optional(),
@@ -30,7 +42,7 @@ router.get('/', async (req, res) => {
     if (isProdFallbackBlocked()) {
       return res.status(503).json({ error: 'Database unavailable' });
     }
-    const { page = 1, limit = 20, difficulty, tag, source, search } = req.query;
+    const { page = 1, limit = 20, difficulty, tag, source, search, judgeable } = req.query;
     const pageNum  = Math.max(1, parseInt(page) || 1);
     const limitNum = limit === 'all' ? 2000 : Math.min(2000, Math.max(1, parseInt(limit) || 20));
     const skip     = (pageNum - 1) * limitNum;
@@ -43,6 +55,7 @@ router.get('/', async (req, res) => {
       if (difficulty && difficulty !== 'All') filter.difficulty = difficulty;
       if (tag        && tag        !== 'All') filter.tags       = { $in: [tag] };
       if (source     && source     !== 'All') filter.source     = source;
+      if (judgeable === 'true') filter['testCases.0'] = { $exists: true };
 
       // Keep testCases.isHidden in projection so sanitizeProblem filters out hidden tests accurately!
       const [problems, total] = await Promise.all([
@@ -51,6 +64,10 @@ router.get('/', async (req, res) => {
         Problem.countDocuments(filter),
       ]);
       const sanitized = problems.map(sanitizeProblem);
+      if (judgeable === 'true') {
+        const onlyValid = sanitized.filter((p) => p.judgeAvailable);
+        return res.json({ problems: onlyValid, total: onlyValid.length, page: pageNum, pages: Math.ceil(onlyValid.length / limitNum) });
+      }
       return res.json({ problems: sanitized, total, page: pageNum, pages: Math.ceil(total / limitNum) });
     }
 
@@ -61,6 +78,7 @@ router.get('/', async (req, res) => {
     if (difficulty && difficulty !== 'All') result = result.filter(p => p.difficulty === difficulty);
     if (tag        && tag        !== 'All') result = result.filter(p => p.tags?.includes(tag));
     if (source     && source     !== 'All') result = result.filter(p => p.source?.toLowerCase() === source.toLowerCase());
+    if (judgeable === 'true') result = result.filter(p => hasValidTestCases(p.testCases));
     const total = result.length;
     const paged = result.slice(skip, skip + limitNum).map(sanitizeProblem);
     res.json({ problems: paged, total, page: pageNum, pages: Math.ceil(total / limitNum) });
@@ -174,17 +192,27 @@ router.get('/:id', async (req, res) => {
       return res.status(503).json({ error: 'Database unavailable' });
     }
     const { id } = req.params;
+    const projection = { solution: 0, solutions: 0, hiddenTestCases: 0, referenceSolution: 0 };
     if (isDBConnected()) {
-      if (!isValidObjectId(id)) {
-        return res.status(404).json({ message: 'Problem not found' });
+      let problem = null;
+      if (isValidObjectId(id)) {
+        problem = await Problem.findById(id, projection).lean();
       }
-      const problem = await Problem.findById(id, { solution: 0, solutions: 0, hiddenTestCases: 0, referenceSolution: 0 }).lean();
+      if (!problem && typeof id === 'string' && id.trim()) {
+        const key = id.trim();
+        problem = await Problem.findOne({ $or: [{ slug: key }, { canonicalProblemId: key }] }, projection).lean();
+      }
       if (!problem) return res.status(404).json({ message: 'Problem not found' });
       return res.json(sanitizeProblem(problem));
     }
     const store = getFallbackStore();
+    const keyLower = String(id || '').toLowerCase();
     const problem = (store.problems || []).find(
-      p => p._id.toString() === id.toString() || p.title?.toLowerCase() === id.toLowerCase()
+      p =>
+        String(p._id) === String(id) ||
+        (p.slug && p.slug.toLowerCase() === keyLower) ||
+        (p.canonicalProblemId && p.canonicalProblemId.toLowerCase() === keyLower) ||
+        p.title?.toLowerCase() === keyLower
     );
     if (!problem) return res.status(404).json({ message: 'Problem not found' });
     res.json(sanitizeProblem(problem));

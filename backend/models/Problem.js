@@ -30,6 +30,7 @@ const problemSchema = new mongoose.Schema({
   source:      { type: String, default: "LeetCode" },
 
   // Verified source provenance metadata (never guessed URLs)
+  slug:               { type: String, default: "", index: true },
   sourcePlatform:     { type: String, default: "" },
   sourceProblemId:    { type: String, default: "" },
   sourceUrl:          { type: String, default: "" },
@@ -78,6 +79,7 @@ const problemSchema = new mongoose.Schema({
     python:     { type: String, default: "" },
     cpp:        { type: String, default: "" },
     java:       { type: String, default: "" },
+    c:          { type: String, default: "" },
   },
 
   // Starter code shown to users
@@ -86,6 +88,7 @@ const problemSchema = new mongoose.Schema({
     python:     { type: String, default: "" },
     cpp:        { type: String, default: "" },
     java:       { type: String, default: "" },
+    c:          { type: String, default: "" },
   },
 
   // Visible examples shown in description panel

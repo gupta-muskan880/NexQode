@@ -139,7 +139,25 @@ function formatMeasuredMemory(rawMemoryKB) {
   return `${Math.round(num)} KB`;
 }
 
-async function executeViaPiston(code, language, stdin = '', timeoutMs = PISTON_HTTP_TIMEOUT_MS) {
+function clampLimits(limits = {}) {
+  const rawTimeMs = Number(limits?.timeLimitMs);
+  const rawMemKb = Number(limits?.memoryLimitKb);
+  const runTimeoutMs = Number.isFinite(rawTimeMs) && rawTimeMs > 0
+    ? Math.max(500, Math.min(PISTON_RUN_TIMEOUT_MS, Math.round(rawTimeMs)))
+    : PISTON_RUN_TIMEOUT_MS;
+  const memoryLimitKb = Number.isFinite(rawMemKb) && rawMemKb > 0
+    ? Math.max(16000, Math.min(JUDGE0_MEMORY_LIMIT_KB, Math.round(rawMemKb)))
+    : JUDGE0_MEMORY_LIMIT_KB;
+  const cpuTimeLimitS = Math.max(1, Math.min(JUDGE0_CPU_TIME_LIMIT_S, Math.ceil(runTimeoutMs / 1000)));
+  return {
+    runTimeoutMs,
+    memoryLimitBytes: memoryLimitKb * 1000,
+    memoryLimitKb,
+    cpuTimeLimitS,
+  };
+}
+
+async function executeViaPiston(code, language, stdin = '', timeoutMs = PISTON_HTTP_TIMEOUT_MS, limits = {}) {
   const langConfig = getLanguageConfig(language);
   if (!langConfig) {
     const err = new Error(`Unsupported language: ${language}`);
@@ -147,6 +165,7 @@ async function executeViaPiston(code, language, stdin = '', timeoutMs = PISTON_H
     throw err;
   }
 
+  const effective = clampLimits(limits);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   const headers = { 'Content-Type': 'application/json' };
@@ -163,9 +182,9 @@ async function executeViaPiston(code, language, stdin = '', timeoutMs = PISTON_H
         version: langConfig.pistonVersion,
         files: [{ name: langConfig.fileName, content: code }],
         stdin,
-        run_timeout: PISTON_RUN_TIMEOUT_MS,
+        run_timeout: effective.runTimeoutMs,
         compile_timeout: PISTON_COMPILE_TIMEOUT_MS,
-        run_memory_limit: PISTON_MEMORY_LIMIT_BYTES,
+        run_memory_limit: effective.memoryLimitBytes,
       }),
       signal: controller.signal,
     });
@@ -320,7 +339,7 @@ function normalizePistonResult(data) {
   };
 }
 
-async function executeViaJudge0(code, languageId, stdin = '', timeoutMs = JUDGE0_HTTP_TIMEOUT_MS) {
+async function executeViaJudge0(code, languageId, stdin = '', timeoutMs = JUDGE0_HTTP_TIMEOUT_MS, limits = {}) {
   const JUDGE0_KEY = process.env.JUDGE0_API_KEY;
   const JUDGE0_URL = (process.env.JUDGE0_URL || 'https://judge0-ce.p.rapidapi.com').replace(/\/+$/, '');
   if (!isConfiguredJudge0Key(JUDGE0_KEY)) {
@@ -329,6 +348,7 @@ async function executeViaJudge0(code, languageId, stdin = '', timeoutMs = JUDGE0
     throw err;
   }
 
+  const effective = clampLimits(limits);
   const headers = { 'Content-Type': 'application/json' };
   let parsedHost = '';
   try {
@@ -353,9 +373,9 @@ async function executeViaJudge0(code, languageId, stdin = '', timeoutMs = JUDGE0
         source_code: code,
         language_id: languageId,
         stdin,
-        cpu_time_limit: JUDGE0_CPU_TIME_LIMIT_S,
+        cpu_time_limit: effective.cpuTimeLimitS,
         wall_time_limit: JUDGE0_WALL_TIME_LIMIT_S,
-        memory_limit: JUDGE0_MEMORY_LIMIT_KB,
+        memory_limit: effective.memoryLimitKb,
       }),
       signal: controller.signal,
     });
@@ -473,7 +493,7 @@ function compareOutputs(actualRaw, expectedRaw, mode = 'exact') {
   return actual === expected;
 }
 
-async function runCode(code, language, stdin = '') {
+async function runCode(code, language, stdin = '', limits = {}) {
   if (typeof language !== 'string' || !language.trim()) {
     const err = new Error('Programming language is required');
     err.statusCode = 400;
@@ -511,7 +531,7 @@ async function runCode(code, language, stdin = '') {
     // Try Piston first (primary sandbox), then Judge0 if configured.
     let primaryError = null;
     try {
-      return await executeViaPiston(code, langConfig.id, stdin);
+      return await executeViaPiston(code, langConfig.id, stdin, PISTON_HTTP_TIMEOUT_MS, limits);
     } catch (err) {
       primaryError = err;
       console.warn('Piston failed:', sanitizeProviderError(err.message));
@@ -519,7 +539,7 @@ async function runCode(code, language, stdin = '') {
 
     if (isConfiguredJudge0Key(process.env.JUDGE0_API_KEY)) {
       try {
-        return await executeViaJudge0(code, langConfig.judge0Id, stdin);
+        return await executeViaJudge0(code, langConfig.judge0Id, stdin, JUDGE0_HTTP_TIMEOUT_MS, limits);
       } catch (err) {
         console.warn('Judge0 fallback also failed:', sanitizeProviderError(err.message));
       }
@@ -602,6 +622,7 @@ module.exports = {
   capOutput,
   isConfiguredJudge0Key,
   validateProviderUrl,
+  clampLimits,
   getQueueStatus: () => defaultQueue.getStatus(),
   MAX_CODE_BYTES,
   MAX_STDIN_BYTES,

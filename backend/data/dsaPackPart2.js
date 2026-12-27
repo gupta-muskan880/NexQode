@@ -42,7 +42,7 @@ const DSA_PACK_PART2 = [
     js: `${JS_READ}const n=Number(tokens[0]),dp=new Array(n+1).fill(0);dp[0]=1;for(let i=1;i<=n;i++)for(let j=0;j<i;j++)dp[i]+=dp[j]*dp[i-1-j];console.log(dp[n]);`,
     py: `import sys\nn=int(sys.stdin.read().strip())\ndp=[0]*(n+1);dp[0]=1\nfor i in range(1,n+1):\n    for j in range(i): dp[i]+=dp[j]*dp[i-1-j]\nprint(dp[n])`,
     publicTests: [{ input: '3', expectedOutput: '5' }],
-    hiddenTests: [{ input: '4', expectedOutput: '14' }, { input: '1', expectedOutput: '1' }],
+    hiddenTests: [{ input: '4', expectedOutput: '14' }, { input: '1', expectedOutput: '1' }, { input: '0', expectedOutput: '1' }],
   }),
   makeProblem({
     id: 'nq-066', title: 'Subset Sum Existence', difficulty: 'Medium',
@@ -80,7 +80,7 @@ const DSA_PACK_PART2 = [
     js: `${JS_READ}const m=Number(tokens[0]);if(!m||tokens[1]==='null'){console.log(0);process.exit(0);}const a=tokens.slice(1,1+m),root={v:a[0],l:null,r:null},q=[root];let i=1;while(q.length&&i<m){const cur=q.shift();if(a[i]!=='null'){cur.l={v:a[i],l:null,r:null};q.push(cur.l);}i++;if(i<m&&a[i]!=='null'){cur.r={v:a[i],l:null,r:null};q.push(cur.r);}i++;}const h=nd=>nd?1+Math.max(h(nd.l),h(nd.r)):0;console.log(h(root));`,
     py: `import sys\nfrom collections import deque\nd=sys.stdin.read().split()\nm=int(d[0])\nif m==0 or d[1]=='null': print(0); sys.exit(0)\na=d[1:1+m];root=[a[0],None,None];q=deque([root]);i=1\nwhile q and i<m:\n    cur=q.popleft()\n    if a[i]!='null': cur[1]=[a[i],None,None];q.append(cur[1])\n    i+=1\n    if i<m and a[i]!='null': cur[2]=[a[i],None,None];q.append(cur[2])\n    i+=1\ndef h(nd): return 0 if not nd else 1+max(h(nd[1]),h(nd[2]))\nprint(h(root))`,
     publicTests: [{ input: '7\n3 9 20 null null 15 7', expectedOutput: '3' }],
-    hiddenTests: [{ input: '1\n10', expectedOutput: '1' }, { input: '3\n1 null 2', expectedOutput: '2' }],
+    hiddenTests: [{ input: '1\n10', expectedOutput: '1' }, { input: '3\n1 null 2', expectedOutput: '2' }, { input: '0\n', expectedOutput: '0' }],
   }),
   makeProblem({
     id: 'nq-069', title: 'Validate Binary Search Tree (Array Representation)', difficulty: 'Medium',

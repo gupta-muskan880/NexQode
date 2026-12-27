@@ -123,17 +123,34 @@ router.get('/submissions/problem/:problemId', protect, async (req, res) => {
     const { problemId } = req.params;
     const userId = req.user.id;
     if (isDBConnected()) {
-      if (!isValidObjectId(problemId)) return res.json([]);
-      const subs = await Submission.find({ userId, problemId })
+      let targetProblemId = problemId;
+      if (!isValidObjectId(problemId)) {
+        const key = String(problemId || '').trim();
+        const found = key
+          ? await Problem.findOne({ $or: [{ slug: key }, { canonicalProblemId: key }] }).select('_id').lean()
+          : null;
+        if (!found) return res.json([]);
+        targetProblemId = found._id;
+      }
+      const subs = await Submission.find({ userId, problemId: targetProblemId })
         .sort({ createdAt: -1 })
-        .limit(10);
+        .limit(20);
       return res.json(subs);
     }
     const store = getFallbackStore();
+    const keyLower = String(problemId || '').toLowerCase();
+    const matchedProblem = (store.problems || []).find(
+      (p) =>
+        String(p._id) === String(problemId) ||
+        (p.slug && p.slug.toLowerCase() === keyLower) ||
+        (p.canonicalProblemId && p.canonicalProblemId.toLowerCase() === keyLower)
+    );
+    const targetIds = new Set([String(problemId)]);
+    if (matchedProblem) targetIds.add(String(matchedProblem._id));
     const subs = [...(store.submissions || [])]
-      .filter(s => s.userId === userId && String(s.problemId?._id || s.problemId || '') === String(problemId))
+      .filter(s => s.userId === userId && targetIds.has(String(s.problemId?._id || s.problemId || '')))
       .sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0))
-      .slice(0, 10);
+      .slice(0, 20);
     res.json(subs);
   } catch (err) {
     res.status(500).json({ error: 'Failed to load problem submissions' });
