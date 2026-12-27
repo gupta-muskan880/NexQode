@@ -17,7 +17,7 @@ const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'nexqode-prod-comp-'));
 const tempDbPath = path.join(tempDir, 'test_db.json');
 process.env.LOCAL_DB_PATH = tempDbPath;
 process.env.NODE_ENV = 'test';
-process.env.JWT_SECRET = 'prod_completion_test_secret_at_least_32_chars_2026';
+process.env.JWT_SECRET = require('node:crypto').randomBytes(32).toString('hex');
 
 fs.writeFileSync(
   tempDbPath,

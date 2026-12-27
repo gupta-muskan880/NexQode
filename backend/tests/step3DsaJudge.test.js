@@ -20,7 +20,7 @@ const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'nexqode-step3-test-'));
 const tempDbPath = path.join(tempDir, 'test_db.json');
 process.env.LOCAL_DB_PATH = tempDbPath;
 process.env.NODE_ENV = 'test';
-process.env.JWT_SECRET = 'step3_test_jwt_secret_key_at_least_32_chars_long_2026';
+process.env.JWT_SECRET = require('node:crypto').randomBytes(32).toString('hex');
 
 const { PILOT_PROBLEMS } = require('../data/pilotProblems');
 const { DSA_PACK_PART1 } = require('../data/dsaPackPart1');
